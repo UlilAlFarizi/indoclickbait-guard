@@ -1,0 +1,31 @@
+error_type,rank,fold,title,actual_label,predicted_label,clickbait_score_pct,trigger_words
+False Positive,1,4,"Bebby Fey Bongkar Percakapan Mesumnya dengan YouTuber Ternama, Atta Halilintar: Sibuk Ngarang Cerita",non-clickbait,clickbait,99.45,
+False Positive,2,3,"Rehabilitasi Bikin Badan Bugar, Tapi Jefri Nichol Ngaku Tetap Susah Tidur",non-clickbait,clickbait,98.35,bikin
+False Positive,3,4,"Trailer 'JOKER' Dengan Joaquin Phoenix, Kisah Sang Legenda Psikopat Yang Bikin Iba",non-clickbait,clickbait,97.92,bikin
+False Positive,4,1,"Singgung Soal Mantan dan 'Ikan Asin', Galih Ginanjar: Memang Itu Faktanya",non-clickbait,clickbait,97.39,faktanya
+False Positive,5,3,"PB Djarum Berhenti, Begini Kerisauan Sekjen PBSI: Kita Belum Mampu Mengadakan Pembinaan Usia Dini",non-clickbait,clickbait,96.32,begini
+False Positive,6,1,"Ruben Onsu Didik Putranya Disiplin, Betrand Peto Kaget saat Tahu Sekolah di Jakarta Harus Pakai Tas",non-clickbait,clickbait,95.69,
+False Positive,7,1,Dul Jaelani Napak Tilas ke Tempat Kencan Rahasia Maia Estianty dan Ahmad Dhani Dulu,non-clickbait,clickbait,95.61,rahasia
+False Positive,8,5,"154 Pelanggar Ditilang di Jakbar, Alasannya Tidak Tahu Ganjil Genap",non-clickbait,clickbait,95.14,alasannya
+False Positive,9,3,"Susi: Kalau Masih Pakai Cantrang, Jangan Pikir Indonesia Ini Kaya",non-clickbait,clickbait,95.03,
+False Positive,10,3,Klinsmann tak Mengetahui Level Timnas Jerman Saat Ini,non-clickbait,clickbait,94.85,
+False Positive,11,2,"Geger Video Pernikahan Anak, Usia Pengantin Perempuan 10 Tahun",non-clickbait,clickbait,94.7,geger
+False Positive,12,1,"Tumbuh dengan Dua Agama Berbeda, Celine Evangelista Ternyata Cucu Pejuang Muslim",non-clickbait,clickbait,94.57,ternyata
+False Positive,13,1,"Suri Jabrik, Gadis Cantik Keponakan Luna Maya Yang Ternyata Jago Surfing",non-clickbait,clickbait,94.26,ternyata
+False Positive,14,1,"Raih 1,3 Juta Penonton, Gundala Jadi Film Terlaris ke-6 Tahun Ini",non-clickbait,clickbait,94.1,ke-6
+False Positive,15,1,"Foto Prewed Jessica Iskandar - Richard Kyle, Mandi Bola Pakai Baju Warna-Warni",non-clickbait,clickbait,91.76,
+False Negative,1,4,Jokowi: Saya Paksa BUMN Terima 1.000 Masyarakat Papua,clickbait,non-clickbait,1.0,
+False Negative,2,2,Saran Mahfud MD soal Revisi UU KPK,clickbait,non-clickbait,1.73,
+False Negative,3,1,Perjalanan 30 Kandidat Memperebutkan Posisi Rektor ITB,clickbait,non-clickbait,2.03,
+False Negative,4,5,"Ironis, Banyak Penderita HIV di Tasik",clickbait,non-clickbait,4.59,
+False Negative,5,3,Etika Penelitian,clickbait,non-clickbait,5.25,
+False Negative,6,3,Cara Pemerintah Antisipasi Lonjakan Harga Minyak,clickbait,non-clickbait,5.39,
+False Negative,7,4,Donald Trump Sebut Perundingan Damai AS - Taliban Sudah 'Mati',clickbait,non-clickbait,5.55,
+False Negative,8,2,"Coba Angkat Isu Papua, Benny Wenda Diusir Dari Sidang PBB",clickbait,non-clickbait,5.85,
+False Negative,9,3,"Sebut Pengungsi Gempa Ambon Jadi Beban Pemerintah, Wiranto Beri Klarifikasi",clickbait,non-clickbait,6.04,
+False Negative,10,4,Sekjen MPR: Pentingnya UUD 1945 untuk Cegah Korupsi,clickbait,non-clickbait,6.1,
+False Negative,11,3,"Jikalahari Minta Malaysia Tak Hanya Protes Asap Karhutla, karena",clickbait,non-clickbait,6.19,
+False Negative,12,5,Saksikan Pertarungan Sengit PSM Makassar dan PSIS Semarang Live di Indosiar,clickbait,non-clickbait,6.32,
+False Negative,13,3,Capim KPK Lili Pintauli: Saya Tidak Setuju Dewan Pengawas,clickbait,non-clickbait,6.4,
+False Negative,14,3,BKPM Sebutkan Lima Keluhan Investor kepada Indonesia,clickbait,non-clickbait,7.08,
+False Negative,15,2,SBY Menitikkan Air Mata...,clickbait,non-clickbait,7.08,

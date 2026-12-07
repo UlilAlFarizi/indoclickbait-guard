@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="520" viewBox="0 0 680 520" font-family="Segoe UI, Inter, Arial, sans-serif">
+  <rect width="680" height="520" fill="#FFFFFF"/>
+  <rect x="12" y="12" width="656" height="496" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <text x="340" y="48" text-anchor="middle" font-size="19" font-weight="700" fill="#0F172A">Confusion Matrix 5-Fold Out-of-Fold (Konsensus CLICK-ID)</text>
+  <text x="340" y="72" text-anchor="middle" font-size="13" fill="#475569">Model: LogisticRegression (Hybrid Lexical + Word/Char TF-IDF) &#8226; Total Sampel: 8.600 Judul</text>
+
+  <text x="416.0" y="106" text-anchor="middle" font-size="13" font-weight="700" fill="#1E293B" letter-spacing="0.5">LABEL PREDIKSI</text>
+  <text x="310.0" y="132" text-anchor="middle" font-size="13" font-weight="600" fill="#334155">Non-Clickbait (0)</text>
+  <text x="522.0" y="132" text-anchor="middle" font-size="13" font-weight="600" fill="#334155">Clickbait (1)</text>
+
+  <text x="42" y="281.0" text-anchor="middle" font-size="13" font-weight="700" fill="#1E293B" letter-spacing="0.5" transform="rotate(-90 42 281.0)">LABEL AKTUAL</text>
+  <text x="194" y="204.0" text-anchor="end" font-size="13" font-weight="600" fill="#334155">Non-Clickbait (0)</text>
+  <text x="194" y="224.0" text-anchor="end" font-size="12" fill="#64748B">(n = 5.287)</text>
+  <text x="194" y="346.0" text-anchor="end" font-size="13" font-weight="600" fill="#334155">Clickbait (1)</text>
+  <text x="194" y="366.0" text-anchor="end" font-size="12" fill="#64748B">(n = 3.313)</text>
+
+  <rect x="210" y="145" width="200" height="130" rx="10" fill="#2857DA" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="310.0" y="177" text-anchor="middle" font-size="13" font-weight="600" fill="#DBEAFE">True Negative (TN)</text>
+  <text x="310.0" y="221" text-anchor="middle" font-size="32" font-weight="700" fill="#FFFFFF">5.006</text>
+  <text x="310.0" y="250" text-anchor="middle" font-size="13" fill="#DBEAFE">(94,69% dari aktual)</text>
+  <rect x="422" y="145" width="200" height="130" rx="10" fill="#E4EDFD" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="522.0" y="177" text-anchor="middle" font-size="13" font-weight="600" fill="#475569">False Positive (FP)</text>
+  <text x="522.0" y="221" text-anchor="middle" font-size="32" font-weight="700" fill="#0F172A">281</text>
+  <text x="522.0" y="250" text-anchor="middle" font-size="13" fill="#475569">(5,31% dari aktual)</text>
+  <rect x="210" y="287" width="200" height="130" rx="10" fill="#D4E0FA" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="310.0" y="319" text-anchor="middle" font-size="13" font-weight="600" fill="#475569">False Negative (FN)</text>
+  <text x="310.0" y="363" text-anchor="middle" font-size="32" font-weight="700" fill="#0F172A">430</text>
+  <text x="310.0" y="392" text-anchor="middle" font-size="13" fill="#475569">(12,98% dari aktual)</text>
+  <rect x="422" y="287" width="200" height="130" rx="10" fill="#3864DD" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="522.0" y="319" text-anchor="middle" font-size="13" font-weight="600" fill="#DBEAFE">True Positive (TP)</text>
+  <text x="522.0" y="363" text-anchor="middle" font-size="32" font-weight="700" fill="#FFFFFF">2.883</text>
+  <text x="522.0" y="392" text-anchor="middle" font-size="13" fill="#DBEAFE">(87,02% dari aktual)</text>
+
+  <rect x="36" y="446" width="608" height="42" rx="8" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+  <text x="340" y="472" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1E3A8A">Accuracy: 91,73%   |   Precision: 91,12%   |   Recall: 87,02%   |   F1-Score: 89,02%   |   ROC-AUC: 96,58%</text>
+</svg>
