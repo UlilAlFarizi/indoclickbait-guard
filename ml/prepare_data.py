@@ -36,11 +36,12 @@ HIBURAN_CATS = {
     "news & entertainment", "hiburan", "musik", "film",
     "film indonesia", "film internasional", "sinetron",
     "korea", "hollywood", "tv", "televisi",
+    "lifestyle", "beauty", "cantik", "gaya", "leisure",
 }
 HIBURAN_SUBS = {
     "seleb", "selebritis", "hot gossip", "musik", "music", "film",
     "berita film", "cinefilm", "tv scoop", "k-pop", "hollywood",
-    "blink-blink", "red carpet",
+    "blink-blink", "red carpet", "lifestyle", "beauty", "fashion", "gaya hidup",
 }
 
 POLITIK_CATS = {"politik", "mpr ri", "dpr ri", "dpd ri", "kilas kementerian"}
