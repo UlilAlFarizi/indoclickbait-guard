@@ -49,8 +49,8 @@ POLITIK_SUBS = {"politik", "hukum", "hankam", "zona mpr ri", "cpns", "info kemen
 
 
 def map_kategori(category: object, sub_category: object) -> str:
-    cat = "" if pd.isna(category) else str(category).strip().lower()
-    sub = "" if pd.isna(sub_category) else str(sub_category).strip().lower()
+    cat = category.strip().lower() if isinstance(category, str) else ""
+    sub = sub_category.strip().lower() if isinstance(sub_category, str) else ""
 
     if cat in TEKNOLOGI_CATS or sub in TEKNOLOGI_SUBS:
         return "Teknologi & Sains"
