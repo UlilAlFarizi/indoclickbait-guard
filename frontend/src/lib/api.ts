@@ -1,0 +1,167 @@
+import type {
+  APIErrorResponse,
+  ErrorCode,
+  FeedbackRequest,
+  FeedbackResponse,
+  HealthResponse,
+  HistoryQueryParams,
+  HistoryResponse,
+  PredictBatchRequest,
+  PredictBatchResponse,
+  PredictRequest,
+  PredictResponse,
+  PredictUrlRequest,
+  PredictUrlResponse,
+} from '../types/api';
+
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000'
+).replace(/\/+$/, '');
+
+export class ApiRequestError extends Error {
+  readonly code: ErrorCode;
+  readonly status: number;
+  readonly details: unknown | null;
+
+  constructor(message: string, code: ErrorCode, status: number, details: unknown | null = null) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.code = code;
+    this.status = status;
+    this.details = details;
+  }
+}
+
+function isApiErrorPayload(payload: unknown): payload is APIErrorResponse {
+  if (typeof payload !== 'object' || payload === null || !('error' in payload)) {
+    return false;
+  }
+  const err = (payload as { error: unknown }).error;
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    'message' in err &&
+    typeof (err as { message: unknown }).message === 'string'
+  );
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init?.headers,
+      },
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiRequestError(
+      `Tidak dapat terhubung ke layanan API (${API_BASE_URL}). Pastikan server FastAPI sedang aktif.`,
+      'SERVICE_UNAVAILABLE',
+      0,
+      null,
+    );
+  }
+
+  let payload: unknown = null;
+  const contentType = response.headers.get('content-type') ?? '';
+  if (contentType.includes('application/json')) {
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (!response.ok) {
+    if (isApiErrorPayload(payload)) {
+      throw new ApiRequestError(
+        payload.error.message,
+        payload.error.code,
+        response.status,
+        payload.error.details ?? null,
+      );
+    }
+    throw new ApiRequestError(
+      `Permintaan gagal diproses oleh server (HTTP ${response.status}).`,
+      'INTERNAL_ERROR',
+      response.status,
+      null,
+    );
+  }
+
+  return payload as T;
+}
+
+export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  return requestJson<HealthResponse>('/api/v1/health', { method: 'GET', signal });
+}
+
+export function predictHeadline(body: PredictRequest): Promise<PredictResponse> {
+  return requestJson<PredictResponse>('/api/v1/predict', {
+    method: 'POST',
+    body: JSON.stringify({
+      title: body.title.trim(),
+      body: body.body && body.body.trim().length > 0 ? body.body.trim() : null,
+    }),
+  });
+}
+
+export function predictUrl(body: PredictUrlRequest): Promise<PredictUrlResponse> {
+  return requestJson<PredictUrlResponse>('/api/v1/predict-url', {
+    method: 'POST',
+    body: JSON.stringify({ url: body.url.trim() }),
+  });
+}
+
+export function predictBatch(body: PredictBatchRequest): Promise<PredictBatchResponse> {
+  return requestJson<PredictBatchResponse>('/api/v1/predict-batch', {
+    method: 'POST',
+    body: JSON.stringify({
+      titles: body.titles.map((item) => item.trim()),
+      save_history: Boolean(body.save_history),
+    }),
+  });
+}
+
+export function submitFeedback(
+  body: FeedbackRequest,
+  idempotencyKey: string,
+): Promise<FeedbackResponse> {
+  return requestJson<FeedbackResponse>('/api/v1/feedback', {
+    method: 'POST',
+    headers: {
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify({
+      title: body.title.trim(),
+      predicted: body.predicted,
+      actual: body.actual,
+      analysis_id: body.analysis_id ?? null,
+      notes: body.notes && body.notes.trim().length > 0 ? body.notes.trim() : null,
+    }),
+  });
+}
+
+export function fetchHistory(
+  params: HistoryQueryParams = {},
+  signal?: AbortSignal,
+): Promise<HistoryResponse> {
+  const query = new URLSearchParams();
+  if (params.page !== undefined) query.set('page', String(params.page));
+  if (params.page_size !== undefined) query.set('page_size', String(params.page_size));
+  if (params.label) query.set('label', params.label);
+  if (params.risk_category) query.set('risk_category', params.risk_category);
+  if (params.source_type) query.set('source_type', params.source_type);
+  if (params.q && params.q.trim().length > 0) query.set('q', params.q.trim());
+
+  const queryString = query.toString();
+  const suffix = queryString ? `?${queryString}` : '';
+  return requestJson<HistoryResponse>(`/api/v1/history${suffix}`, { method: 'GET', signal });
+}
