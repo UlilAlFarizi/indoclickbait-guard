@@ -12,6 +12,7 @@
 - [2026-12-07] Menganggap seluruh baris CSV CLICK-ID bersih dari baris rusak -> Lakukan sebaliknya: selalu buang baris `title` bernilai `NaN` (ada di `annotated_sindonews.csv`) dan baris duplikat header `title == "title"` (ada di `raw/csv/detikNews.csv`).
 - [2026-12-07] Memfilter ulang hasil stemming terhadap stopword bawaan Sastrawi menghapus kata dasar bermakna (mis. `"penjelasan"` -> `"jelas"`, `"kejadian"` -> `"jadi"`) -> Lakukan sebaliknya: jalankan `CUSTOM_STOPWORDS` hanya sebelum stemming PySastrawi dan pertahankan kata penunjuk/partikel clickbait di `RETAINED_WORDS`.
 - [2026-12-07] Melatih ulang `TfidfVectorizer` pada setiap request kemiripan teks -> Lakukan sebaliknya: gunakan langsung komponen `word_tfidf` yang sudah terlatih di dalam `best_clickbait_pipeline.joblib` untuk `body_similarity` maupun `pattern_similarity`, serta jalankan `predict_batch` secara vektorisasi.
+- [2026-12-07] Beberapa RSS/HTML portal Indonesia (mis. Okezone) mengandung entitas ganda atau rusak seperti `amp;nbsp;` -> Lakukan sebaliknya: gunakan double `html.unescape()` dan bersihkan pola `(?:&?amp;)?nbsp;` saat mengekstrak judul dari RSS maupun URL scraping.
 
 ## Kode & Git
 - [2026-12-07] Commit tanpa verifikasi -> Lakukan sebaliknya: jalankan tes atau skrip pengecekan dulu sebelum commit, dan jangan commit `data/raw/` atau `venv/`.

@@ -1,7 +1,7 @@
 # PROGRESS.md — Status Proyek IndoClickbait Guard
 
 ## Status Saat Ini
-- Fase: Minggu 4 — Modul Inferensi ML, Cosine Similarity & Persiapan API
+- Fase: Minggu 4–5 — Kontrak API & Isolasi Wilayah Kerja Terkunci, Siap Implementasi `backend/` dan `frontend/`
 - Sudah Selesai:
   - Proposal Final PjBL selesai
   - Struktur folder proyek, `.gitignore`, `requirements.txt`, `SPEC.md`, `AGENTS.md`, `napkin.md`, dan 2 skill lokal terpasang
@@ -13,11 +13,12 @@
   - Pembuatan `ml/predictor.py` (`predict_title` & `predict_batch` tervektorisasi dengan Clickbait Meter, kategori risiko, Explainable Highlight, Headline-to-Body Cosine Similarity, dan Pattern Memory)
   - Verifikasi unit testing `pytest` pada `tests/test_preprocessing.py` dan `tests/test_predictor.py` (`8 passed`)
   - Pembuatan `ml/export_bab4.py` & ekspor artefak evaluasi Bab 4 (5-Fold Out-of-Fold Confusion Matrix `bab4_confusion_matrix.svg`, Top 15 FP/FN `bab4_misclassified_samples.csv`, dan `bab4_evaluation_report.json`)
-  - Pembuatan `ml/eval_temporal_2026.py` (`--collect` & `--evaluate`) dan penarikan 50 judul berita terbaru Desember 2026 dari 11 portal RSS Indonesia lintas 5 kategori ke `data/external/uji_berita_2026.csv`
+  - Pembuatan `ml/eval_temporal_2026.py` (`--collect` & `--evaluate`), pelabelan 50 judul berita Desember 2026 di `data/external/uji_berita_2026.csv`, serta ekspor hasil generalisasi temporal ke `ml/artifacts/bab4_temporal_2026_report.json` (`Accuracy = 84,00%`, `Precision = 85,71%`, `F1 = 75,00%`)
+  - Pembuatan `API_CONTRACT.md` yang mengunci skema JSON, standar error, dan tipe TypeScript untuk 6 endpoint (`/api/v1/health`, `/api/v1/predict`, `/api/v1/predict-url`, `/api/v1/predict-batch`, `/api/v1/feedback`, `/api/v1/history`)
+  - Penambahan skill proyek lokal di `.agents/skills/` (`indoclickbait-blueprint`, `fastapi-backend-contract`, `editorial-ui-design`) beserta penguncian `ml/` sebagai read-only dan pemisahan wilayah kerja `backend/` vs `frontend/` di `AGENTS.md`
 - Sedang Dikerjakan:
-  - Pelabelan manual kolom `actual_label` pada `data/external/uji_berita_2026.csv` sebelum menjalankan `python -m ml.eval_temporal_2026 --evaluate`
+  - Siap memulai irisan vertikal implementasi `backend/` FastAPI berdasarkan `API_CONTRACT.md`
 - Langkah Berikutnya:
-  1. Jalankan `python -m ml.eval_temporal_2026 --evaluate` setelah `actual_label` di `data/external/uji_berita_2026.csv` selesai diisi untuk menghasilkan `ml/artifacts/bab4_temporal_2026_report.json`
-  2. Buat backend FastAPI (`/api/v1/health`, `/api/v1/predict`, `/api/v1/predict-url` dengan BeautifulSoup4, `/api/v1/predict-batch`, `/api/v1/feedback`) + SQLite & pengujian endpoint (`pytest` / `httpx`)
-  3. Buat skrip benchmark kompleksitas & latency (1 judul, URL scraping, serta batch 10, 50, dan 100 judul)
-  4. Buat Web Dashboard React + Vite + Tailwind CSS
+  1. Buat backend FastAPI (`/api/v1/health`, `/api/v1/predict`, `/api/v1/predict-url` dengan BeautifulSoup4, `/api/v1/predict-batch`, `/api/v1/feedback`, `/api/v1/history`) + SQLite & pengujian endpoint (`pytest` / `httpx`) sesuai `API_CONTRACT.md`
+  2. Buat skrip benchmark kompleksitas & latency (1 judul, URL scraping, serta batch 10, 50, dan 100 judul)
+  3. Buat Web Dashboard React + Vite + Tailwind CSS di `frontend/` sesuai `API_CONTRACT.md` dan skill `editorial-ui-design`

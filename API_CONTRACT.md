@@ -1,0 +1,508 @@
+# API_CONTRACT.md — Kontrak Antarmuka REST API IndoClickbait Guard (v1)
+
+Dokumen ini merupakan **acuan tunggal (*Single Source of Truth*)** yang mengunci kontrak komunikasi antara `backend/` (FastAPI + SQLite + BeautifulSoup4) dan `frontend/` (React + Vite + Tailwind CSS), serta cara `backend/` mengonsumsi modul inferensi `ml/` (**READ-ONLY**).
+
+---
+
+## 1. Konvensi Umum & Aturan Stabilitas
+
+- **Base Path**: `/api/v1`
+- **Alamat Pengembangan Lokal**:
+  - Backend FastAPI: `http://127.0.0.1:8000` (Swagger UI: `/docs`, OpenAPI Schema: `/openapi.json`)
+  - Origin Frontend (CORS diizinkan): `http://localhost:5173`, `http://127.0.0.1:5173`
+- **Format Pertukaran Data**: `application/json; charset=utf-8`
+- **Konvensi Penamaan**: `snake_case` konsisten di seluruh body JSON dan query parameter agar selaras langsung dengan output `ml.predictor` yang terkunci *read-only*, model Pydantic, serta skema SQLite.
+- **Format Waktu**: String ISO-8601 UTC (`YYYY-MM-DDTHH:MM:SSZ`).
+- **Aturan Perubahan Kontrak (*Hyrum's Law & Addition Over Modification*)**:
+  - Dilarang mengubah nama field, mengubah tipe nilai, atau menghapus field yang sudah didefinisikan pada versi `v1`.
+  - Perluasan fitur hanya boleh menambahkan field opsional (*backward-compatible*).
+  - Validasi input wajib dilakukan di batas route (*system boundary*), bukan tersebar di fungsi internal.
+
+### Ringkasan Endpoint
+
+| Metode | Path | Tujuan | Kode Sukses |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/health` | Pemeriksaan status layanan, kesiapan model ML, dan koneksi SQLite | `200 OK` |
+| `POST` | `/api/v1/predict` | Prediksi clickbait 1 judul berita (+ teks isi opsional) & simpan riwayat | `200 OK` |
+| `POST` | `/api/v1/predict-url` | Scraping artikel URL portal berita via BeautifulSoup4 + prediksi & simpan riwayat | `200 OK` |
+| `POST` | `/api/v1/predict-batch` | Prediksi tervektorisasi banyak judul sekaligus (1–100 judul) | `200 OK` |
+| `POST` | `/api/v1/feedback` | Simpan umpan balik / koreksi label pengguna ke SQLite (mendukung `Idempotency-Key`) | `201 Created` |
+| `GET` | `/api/v1/history` | Ambil daftar riwayat analisis dari SQLite dengan paginasi & filter | `200 OK` |
+
+---
+
+## 2. Standar Respons Error Seragam
+
+Seluruh respons non-`2xx` (termasuk override atas `HTTPException` dan `RequestValidationError` bawaan FastAPI) **wajib** mengembalikan struktur JSON tunggal berikut:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Judul berita wajib diisi minimal 3 karakter.",
+    "details": [
+      {
+        "field": "title",
+        "issue": "Panjang teks setelah dipangkas spasi kurang dari 3 karakter."
+      }
+    ]
+  }
+}
+```
+
+- `error.code` (`string`): Kode terstruktur untuk penanganan terprogram di frontend.
+- `error.message` (`string`): Pesan ringkas dalam Bahasa Indonesia natural yang aman ditampilkan langsung ke pengguna.
+- `error.details` (`array | object | null`): Konteks tambahan validasi per field (atau `null` bila tidak ada rincian tambahan; dilarang membocorkan *stack trace* atau path internal server).
+
+### Pemetaan Kode Error & Status HTTP
+
+| HTTP Status | `error.code` | Kondisi Pemicu |
+| :--- | :--- | :--- |
+| `400 Bad Request` | `BAD_REQUEST` | Payload JSON rusak atau header wajib tidak dapat diparse |
+| `404 Not Found` | `NOT_FOUND` | Endpoint atau `analysis_id` yang dirujuk pada `/feedback` tidak ditemukan |
+| `409 Conflict` | `IDEMPOTENCY_CONFLICT` | Request dengan `Idempotency-Key` yang sama masih berstatus *in-flight* |
+| `422 Unprocessable Entity` | `VALIDATION_ERROR` | Field tidak lolos validasi skema/batas panjang/rentang nilai |
+| `422 Unprocessable Entity` | `UNSUPPORTED_URL` | Skema URL bukan `http`/`https` atau mengarah ke host lokal/IP privat (proteksi SSRF) |
+| `422 Unprocessable Entity` | `EXTRACTION_FAILED` | Halaman web berhasil diunduh tetapi judul berita yang valid gagal diekstrak |
+| `422 Unprocessable Entity` | `IDEMPOTENCY_KEY_REUSED` | `Idempotency-Key` yang sama dikirim ulang dengan isi payload berbeda |
+| `502 Bad Gateway` | `UPSTREAM_FETCH_ERROR` | Portal berita target menolak koneksi atau mengembalikan status HTTP gagal |
+| `503 Service Unavailable` | `SERVICE_UNAVAILABLE` | Artefak model ML gagal dimuat atau koneksi database SQLite terputus |
+| `504 Gateway Timeout` | `UPSTREAM_TIMEOUT` | Pengambilan halaman URL melampaui batas waktu (timeout 10 detik) |
+| `500 Internal Server Error` | `INTERNAL_ERROR` | Kesalahan tak terduga di sisi server |
+
+---
+
+## 3. Spesifikasi Detail 6 Endpoint
+
+### 3.1 `GET /api/v1/health`
+
+Memeriksa kesiapan layanan API, pemuatan pipeline produksi `best_clickbait_pipeline.joblib` beserta bank pola `clickbait_patterns.joblib`, dan konektivitas SQLite.
+
+- **Request**: Tanpa query parameter dan tanpa body.
+- **Response `200 OK`**:
+
+```json
+{
+  "status": "ok",
+  "version": "1.0.0",
+  "model_loaded": true,
+  "model_name": "Logistic Regression (all_agree)",
+  "pattern_memory_count": 3313,
+  "database_status": "connected",
+  "timestamp": "2026-12-07T14:30:00Z"
+}
+```
+
+- **Kondisi Gagal**: Jika artefak ML tidak ditemukan atau SQLite gagal diakses, kembalikan `503 Service Unavailable` menggunakan format error standar dengan `error.code = "SERVICE_UNAVAILABLE"`.
+
+---
+
+### 3.2 `POST /api/v1/predict`
+
+Menganalisis satu judul berita secara langsung melalui `ml.predictor.predict_title(title, body)` dan mencatat hasilnya ke tabel riwayat SQLite dengan `source_type = "direct"`.
+
+- **Aturan Validasi Input**:
+  - `title` (`string`, wajib): dipangkas spasi di awal/akhir (`strip()`), panjang `3..500` karakter.
+  - `body` (`string | null`, opsional, default `null`): dipangkas spasi; string kosong `""` dinormalisasi menjadi `null`, panjang maksimal `50000` karakter.
+- **Request Body**:
+
+```json
+{
+  "title": "Ternyata Ini Rahasia Timnas Indonesia Menang Telak, Nomor 3 Bikin Kaget!",
+  "body": "Timnas Indonesia meraih kemenangan tiga gol tanpa balas berkat strategi pressing tinggi dan kedisiplinan lini pertahanan sejak babak pertama."
+}
+```
+
+- **Response `200 OK`**:
+
+```json
+{
+  "id": 101,
+  "source_type": "direct",
+  "title": "Ternyata Ini Rahasia Timnas Indonesia Menang Telak, Nomor 3 Bikin Kaget!",
+  "label": "clickbait",
+  "clickbait_score": 94.62,
+  "risk_category": "Clickbait Tinggi",
+  "trigger_words": [
+    "ternyata",
+    "rahasia",
+    "nomor 3",
+    "bikin kaget"
+  ],
+  "body_similarity": 0.1842,
+  "pattern_similarity": 0.6731,
+  "inference_time_ms": 4.15,
+  "created_at": "2026-12-07T14:31:10Z"
+}
+```
+
+- **Kamus Nilai Prediksi**:
+  - `label`: `"clickbait"` (probabilitas >= 0.50) atau `"non-clickbait"` (probabilitas < 0.50).
+  - `clickbait_score`: angka `0.0` s.d. `100.0` (persentase Clickbait Meter, dibulatkan 2 desimal).
+  - `risk_category`:
+    - `"Informatif"` jika `clickbait_score < 50.0`
+    - `"Clickbait Ringan"` jika `50.0 <= clickbait_score < 75.0`
+    - `"Clickbait Tinggi"` jika `clickbait_score >= 75.0`
+  - `trigger_words`: array string huruf kecil berisi kata/frasa pemicu rasa penasaran untuk *Explainable Highlight* (`[]` bila tidak ditemukan).
+  - `body_similarity`: angka `0.0` s.d. `1.0` (4 desimal) bila `body` disertakan, atau `null` bila `body` bernilai `null`.
+  - `pattern_similarity`: angka `0.0` s.d. `1.0` (4 desimal), kemiripan kosinus maksimum judul terhadap bank pola clickbait.
+  - `inference_time_ms`: durasi eksekusi model ML dalam milidetik (2 desimal).
+
+---
+
+### 3.3 `POST /api/v1/predict-url`
+
+Mengunduh halaman berita dari URL publik menggunakan `requests` + `BeautifulSoup4`, mengekstrak judul dan isi artikel (termasuk sanitasi double `html.unescape()` serta pembersihan entitas `nbsp` rusak), menjalankan `ml.predictor.predict_title(title, body)`, dan menyimpan riwayat ke SQLite dengan `source_type = "url"`.
+
+- **Aturan Validasi & Keamanan Input**:
+  - `url` (`string`, wajib, panjang maks `2048` karakter): wajib berskema `http://` atau `https://` dengan domain publik valid.
+  - Tolak alamat lokal/privat (`localhost`, `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`) dengan `422 UNSUPPORTED_URL`.
+  - Batasi timeout unduhan `10` detik (`504 UPSTREAM_TIMEOUT` bila lewat) dan ukuran pembacaan respons maksimal `2 MB`.
+  - Apabila halaman tidak memiliki judul berita valid (< 3 karakter setelah dibersihkan), kembalikan `422 EXTRACTION_FAILED`.
+- **Request Body**:
+
+```json
+{
+  "url": "https://nasional.kompas.com/read/2026/12/07/14000011/pemerintah-tetapkan-aturan-baru-subsidi-energi-2027"
+}
+```
+
+- **Response `200 OK`**:
+
+```json
+{
+  "id": 102,
+  "source_type": "url",
+  "source_url": "https://nasional.kompas.com/read/2026/12/07/14000011/pemerintah-tetapkan-aturan-baru-subsidi-energi-2027",
+  "source_domain": "nasional.kompas.com",
+  "title": "Pemerintah Tetapkan Aturan Baru Subsidi Energi 2027",
+  "body_excerpt": "Pemerintah resmi menetapkan skema baru penyaluran subsidi energi tepat sasaran mulai Januari 2027 mendatang...",
+  "label": "non-clickbait",
+  "clickbait_score": 8.34,
+  "risk_category": "Informatif",
+  "trigger_words": [],
+  "body_similarity": 0.5418,
+  "pattern_similarity": 0.2194,
+  "inference_time_ms": 4.02,
+  "scrape_time_ms": 312.45,
+  "created_at": "2026-12-07T14:32:05Z"
+}
+```
+
+- **Catatan Field Tambahan URL**:
+  - `source_url` (`string`): URL final yang dianalisis.
+  - `source_domain` (`string`): hostname portal berita dalam huruf kecil (tanpa port).
+  - `body_excerpt` (`string | null`): ringkasan teks bersih hingga 280 karakter pertama artikel (`null` bila paragraf isi gagal ditemukan, yang otomatis membuat `body_similarity` bernilai `null`).
+  - `scrape_time_ms` (`number`): waktu pengunduhan dan parsing HTML dalam milidetik (terpisah dari `inference_time_ms`).
+
+---
+
+### 3.4 `POST /api/v1/predict-batch`
+
+Menganalisis sekumpulan judul berita sekaligus secara tervektorisasi melalui `ml.predictor.predict_batch(titles)` untuk kebutuhan pemeriksaan redaksi massal maupun benchmark latensi (10, 50, dan 100 judul).
+
+- **Aturan Validasi Input**:
+  - `titles` (`string[]`, wajib): berisi `1..100` judul; setiap elemen dipangkas spasi dan wajib memiliki panjang `3..500` karakter.
+  - `save_history` (`boolean`, opsional, default `false`): jika `true`, seluruh item ikut dicatat ke tabel riwayat SQLite dengan `source_type = "batch"`.
+- **Request Body**:
+
+```json
+{
+  "titles": [
+    "Bank Indonesia Pertahankan Suku Bunga Acuan di Level 5,75 Persen",
+    "Waduh! Begini Potret Terbaru Rumah Mewah Artis Ini yang Bikin Melongo!"
+  ],
+  "save_history": false
+}
+```
+
+- **Response `200 OK`**:
+
+```json
+{
+  "items": [
+    {
+      "index": 0,
+      "title": "Bank Indonesia Pertahankan Suku Bunga Acuan di Level 5,75 Persen",
+      "label": "non-clickbait",
+      "clickbait_score": 6.12,
+      "risk_category": "Informatif",
+      "trigger_words": [],
+      "body_similarity": null,
+      "pattern_similarity": 0.1985,
+      "inference_time_ms": 1.84
+    },
+    {
+      "index": 1,
+      "title": "Waduh! Begini Potret Terbaru Rumah Mewah Artis Ini yang Bikin Melongo!",
+      "label": "clickbait",
+      "clickbait_score": 97.45,
+      "risk_category": "Clickbait Tinggi",
+      "trigger_words": [
+        "waduh",
+        "begini",
+        "potret",
+        "bikin melongo"
+      ],
+      "body_similarity": null,
+      "pattern_similarity": 0.7812,
+      "inference_time_ms": 1.84
+    }
+  ],
+  "summary": {
+    "total_items": 2,
+    "clickbait_count": 1,
+    "non_clickbait_count": 1,
+    "clickbait_ratio": 0.5,
+    "average_clickbait_score": 51.79,
+    "total_inference_time_ms": 3.68
+  }
+}
+```
+
+---
+
+### 3.5 `POST /api/v1/feedback`
+
+Mencatat koreksi atau konfirmasi label dari pengguna terhadap suatu judul berita ke tabel `feedback` di SQLite.
+
+- **Aturan Validasi Input**:
+  - `title` (`string`, wajib): dipangkas spasi, panjang `3..500` karakter.
+  - `predicted` (`"clickbait" | "non-clickbait"`, wajib): label hasil prediksi sistem.
+  - `actual` (`"clickbait" | "non-clickbait"`, wajib): label seharusnya menurut penilaian pengguna.
+  - `analysis_id` (`integer | null`, opsional, default `null`): rujukan ke `id` pada tabel riwayat analisis; apabila diisi namun ID tidak ditemukan di database, kembalikan `404 NOT_FOUND`.
+  - `notes` (`string | null`, opsional, default `null`): catatan alasan pengguna, dipangkas spasi, maksimal `500` karakter.
+- **Kontrak Idempotensi**:
+  - Mendukung header opsional `Idempotency-Key` (`string`, `1..128` karakter).
+  - Bila header dikirim, backend wajib mengklaim key secara atomik dengan constraint `UNIQUE` beserta hash payload:
+    - Key sama & payload identik yang telah selesai -> kembalikan `201 Created` berisi respons tersimpan dengan header `Idempotent-Replayed: true`.
+    - Key sama & payload berbeda -> tolak dengan `422 IDEMPOTENCY_KEY_REUSED`.
+    - Key sama sedang diproses bersamaan -> tolak dengan `409 IDEMPOTENCY_CONFLICT`.
+- **Request Body**:
+
+```json
+{
+  "title": "Begini Penjelasan BMKG soal Cuaca Panas di Jawa Timur Pekan Ini",
+  "predicted": "clickbait",
+  "actual": "non-clickbait",
+  "analysis_id": 101,
+  "notes": "Kata 'begini' dipakai pada konteks penjelasan resmi BMKG yang informatif."
+}
+```
+
+- **Response `201 Created`**:
+
+```json
+{
+  "id": 15,
+  "analysis_id": 101,
+  "title": "Begini Penjelasan BMKG soal Cuaca Panas di Jawa Timur Pekan Ini",
+  "predicted": "clickbait",
+  "actual": "non-clickbait",
+  "is_correction": true,
+  "notes": "Kata 'begini' dipakai pada konteks penjelasan resmi BMKG yang informatif.",
+  "created_at": "2026-12-07T14:35:22Z"
+}
+```
+
+---
+
+### 3.6 `GET /api/v1/history`
+
+Mengambil daftar riwayat analisis yang tersimpan di SQLite secara terpaginasi, diurutkan dari entri terbaru (`created_at DESC, id DESC`).
+
+- **Query Parameters**:
+  - `page` (`integer`, opsional, default `1`, minimal `1`).
+  - `page_size` (`integer`, opsional, default `20`, rentang `1..100`).
+  - `label` (`"clickbait" | "non-clickbait"`, opsional): filter berdasarkan label prediksi.
+  - `risk_category` (`"Informatif" | "Clickbait Ringan" | "Clickbait Tinggi"`, opsional): filter kategori risiko.
+  - `source_type` (`"direct" | "url" | "batch"`, opsional): filter berdasarkan kanal input.
+  - `q` (`string`, opsional, maks `200` karakter): pencarian teks (*case-insensitive*) pada `title` atau `source_domain`.
+- **Contoh Request**:
+  `GET /api/v1/history?page=1&page_size=20&label=clickbait`
+- **Response `200 OK`**:
+
+```json
+{
+  "data": [
+    {
+      "id": 101,
+      "source_type": "direct",
+      "source_url": null,
+      "source_domain": null,
+      "title": "Ternyata Ini Rahasia Timnas Indonesia Menang Telak, Nomor 3 Bikin Kaget!",
+      "label": "clickbait",
+      "clickbait_score": 94.62,
+      "risk_category": "Clickbait Tinggi",
+      "trigger_words": [
+        "ternyata",
+        "rahasia",
+        "nomor 3",
+        "bikin kaget"
+      ],
+      "body_similarity": 0.1842,
+      "pattern_similarity": 0.6731,
+      "inference_time_ms": 4.15,
+      "created_at": "2026-12-07T14:31:10Z"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_items": 1,
+    "total_pages": 1,
+    "has_next": false,
+    "has_prev": false
+  }
+}
+```
+
+- **Perilaku Kosong**: Apabila belum ada riwayat yang cocok dengan filter, kembalikan `200 OK` dengan `"data": []`, `"total_items": 0`, `"total_pages": 0`, `"has_next": false`, dan `"has_prev": false`.
+
+---
+
+## 4. Kontrak Tipe TypeScript (Acuan Frontend)
+
+Frontend `frontend/src/` wajib menyelaraskan definisi tipe klien HTTP dengan kontrak berikut tanpa mengubah nama properti:
+
+```typescript
+export type PredictionLabel = 'clickbait' | 'non-clickbait';
+export type RiskCategory = 'Informatif' | 'Clickbait Ringan' | 'Clickbait Tinggi';
+export type SourceType = 'direct' | 'url' | 'batch';
+
+export type ErrorCode =
+  | 'BAD_REQUEST'
+  | 'NOT_FOUND'
+  | 'IDEMPOTENCY_CONFLICT'
+  | 'VALIDATION_ERROR'
+  | 'UNSUPPORTED_URL'
+  | 'EXTRACTION_FAILED'
+  | 'IDEMPOTENCY_KEY_REUSED'
+  | 'UPSTREAM_FETCH_ERROR'
+  | 'SERVICE_UNAVAILABLE'
+  | 'UPSTREAM_TIMEOUT'
+  | 'INTERNAL_ERROR';
+
+export interface APIErrorResponse {
+  error: {
+    code: ErrorCode;
+    message: string;
+    details: unknown | null;
+  };
+}
+
+export interface HealthResponse {
+  status: 'ok';
+  version: string;
+  model_loaded: boolean;
+  model_name: string;
+  pattern_memory_count: number;
+  database_status: 'connected';
+  timestamp: string;
+}
+
+export interface BasePredictionResult {
+  title: string;
+  label: PredictionLabel;
+  clickbait_score: number;
+  risk_category: RiskCategory;
+  trigger_words: string[];
+  body_similarity: number | null;
+  pattern_similarity: number;
+  inference_time_ms: number;
+}
+
+export interface PredictRequest {
+  title: string;
+  body?: string | null;
+}
+
+export interface PredictResponse extends BasePredictionResult {
+  id: number;
+  source_type: 'direct';
+  created_at: string;
+}
+
+export interface PredictUrlRequest {
+  url: string;
+}
+
+export interface PredictUrlResponse extends BasePredictionResult {
+  id: number;
+  source_type: 'url';
+  source_url: string;
+  source_domain: string;
+  body_excerpt: string | null;
+  scrape_time_ms: number;
+  created_at: string;
+}
+
+export interface PredictBatchRequest {
+  titles: string[];
+  save_history?: boolean;
+}
+
+export interface BatchPredictionItem extends BasePredictionResult {
+  index: number;
+}
+
+export interface PredictBatchResponse {
+  items: BatchPredictionItem[];
+  summary: {
+    total_items: number;
+    clickbait_count: number;
+    non_clickbait_count: number;
+    clickbait_ratio: number;
+    average_clickbait_score: number;
+    total_inference_time_ms: number;
+  };
+}
+
+export interface FeedbackRequest {
+  title: string;
+  predicted: PredictionLabel;
+  actual: PredictionLabel;
+  analysis_id?: number | null;
+  notes?: string | null;
+}
+
+export interface FeedbackResponse {
+  id: number;
+  analysis_id: number | null;
+  title: string;
+  predicted: PredictionLabel;
+  actual: PredictionLabel;
+  is_correction: boolean;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface HistoryItem extends BasePredictionResult {
+  id: number;
+  source_type: SourceType;
+  source_url: string | null;
+  source_domain: string | null;
+  created_at: string;
+}
+
+export interface HistoryQueryParams {
+  page?: number;
+  page_size?: number;
+  label?: PredictionLabel;
+  risk_category?: RiskCategory;
+  source_type?: SourceType;
+  q?: string;
+}
+
+export interface HistoryResponse {
+  data: HistoryItem[];
+  pagination: {
+    page: number;
+    page_size: number;
+    total_items: number;
+    total_pages: number;
+    has_next: boolean;
+    has_prev: boolean;
+  };
+}
+```
