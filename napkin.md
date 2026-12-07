@@ -14,6 +14,12 @@
 - [2026-12-07] Melatih ulang `TfidfVectorizer` pada setiap request kemiripan teks -> Lakukan sebaliknya: gunakan langsung komponen `word_tfidf` yang sudah terlatih di dalam `best_clickbait_pipeline.joblib` untuk `body_similarity` maupun `pattern_similarity`, serta jalankan `predict_batch` secara vektorisasi.
 - [2026-12-07] Beberapa RSS/HTML portal Indonesia (mis. Okezone) mengandung entitas ganda atau rusak seperti `amp;nbsp;` -> Lakukan sebaliknya: gunakan double `html.unescape()` dan bersihkan pola `(?:&?amp;)?nbsp;` saat mengekstrak judul dari RSS maupun URL scraping.
 
+## Backend, Frontend & Integrasi
+- [2026-12-07] Memvalidasi URL hanya di awal request membuka celah SSRF lewat HTTP redirect atau IPv4-mapped IPv6 -> Lakukan sebaliknya: matikan auto-redirect dan validasi ulang setiap hop `Location` beserta resolusi IP publik (tolak loopback, link-local, dan IP privat termasuk `::ffff:127.0.0.1`).
+- [2026-12-07] Mengklaim `Idempotency-Key` dengan `SELECT` lalu `INSERT` memicu race condition TOCTOU dan mengunci key saat request gagal validasi (mis. `404` pada `analysis_id`) -> Lakukan sebaliknya: klaim key secara atomik lewat constraint `UNIQUE` di SQLite dan lepaskan key bila validasi bisnis gagal sebelum respons sukses disimpan.
+- [2026-12-07] Menjalankan backend FastAPI lokal menghasilkan file runtime SQLite (`data/*.db`, `*.db-journal`, `*.db-wal`) yang rawan ikut ter-commit -> Lakukan sebaliknya: daftarkan `data/*.db*` di `.gitignore` dan arahkan `INDOCLICKBAIT_DB_PATH` ke `tmp_path` selama pengujian `pytest`.
+- [2026-12-07] Mengembangkan `backend/` dan `frontend/` secara paralel tanpa kontrak terkunci berisiko menimbulkan drift field JSON atau perubahan tak sengaja di `ml/` -> Lakukan sebaliknya: kunci skema di `API_CONTRACT.md`, jaga `ml/` tetap read-only (`git diff ml/` kosong), dan pisahkan commit atomik per wilayah kerja.
+
 ## Kode & Git
 - [2026-12-07] Commit tanpa verifikasi -> Lakukan sebaliknya: jalankan tes atau skrip pengecekan dulu sebelum commit, dan jangan commit `data/raw/` atau `venv/`.
 - [2026-12-07] Ukuran `data/processed/clickid_ready.csv` mencapai ~29 MB karena menyertakan teks artikel penuh (`content`) -> Lakukan sebaliknya: pastikan `data/processed/*.csv` masuk `.gitignore` sebelum melakukan `git commit`.

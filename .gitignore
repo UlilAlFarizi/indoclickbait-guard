@@ -25,3 +25,9 @@ Thumbs.db
 .vscode/
 
 data/processed/
+
+# Database lokal SQLite
+data/*.db
+data/*.db-journal
+data/*.db-wal
+
