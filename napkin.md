@@ -1,4 +1,4 @@
-﻿# Napkin — Catatan Pembelajaran & Larangan Proyek
+# Napkin — Catatan Pembelajaran & Larangan Proyek
 
 ## Aturan Kurasi
 - Baca di awal setiap sesi; simpan maksimal 10 poin per kategori.
@@ -7,6 +7,10 @@
 ## Data & ML
 - [2026-12-07] Menebak nama file/kolom CSV CLICK-ID -> Lakukan sebaliknya: inspeksi langsung isi folder `data/raw/` dan `df.columns` dulu sebelum menulis kode.
 - [2026-12-07] Melakukan case folding/hapus tanda baca sebelum ekstraksi fitur leksikal -> Lakukan sebaliknya: selalu ekstrak tanda baca (`!`, `?`) dan rasio ALL CAPS dari teks mentah terlebih dahulu.
+- [2026-12-07] Mengasumsikan pola nama `annotated_<source>.csv` atau adanya file CSV gabungan di `raw/combined/` -> Lakukan sebaliknya: baca dari `annotated/combined/csv/main.csv` atau gunakan `glob("*.csv")` di `raw/csv/` karena ada typo bawaan `annoated_pos_metro.csv` dan `raw/combined/` hanya berisi arsip `.zip`.
+- [2026-12-07] Mengasumsikan kolom `category` di `raw/csv/` sudah terstandar -> Lakukan sebaliknya: normalisasi huruf kecil & spasi serta manfaatkan `sub-category`/`source` saat memetakan 111 variasi kategori mentah ke 5 kategori target di `SPEC.md`.
+- [2026-12-07] Menganggap seluruh baris CSV CLICK-ID bersih dari baris rusak -> Lakukan sebaliknya: selalu buang baris `title` bernilai `NaN` (ada di `annotated_sindonews.csv`) dan baris duplikat header `title == "title"` (ada di `raw/csv/detikNews.csv`).
 
 ## Kode & Git
 - [2026-12-07] Commit tanpa verifikasi -> Lakukan sebaliknya: jalankan tes atau skrip pengecekan dulu sebelum commit, dan jangan commit `data/raw/` atau `venv/`.
+- [2026-12-07] Ukuran `data/processed/clickid_ready.csv` mencapai ~29 MB karena menyertakan teks artikel penuh (`content`) -> Lakukan sebaliknya: pastikan `data/processed/*.csv` masuk `.gitignore` sebelum melakukan `git commit`.
