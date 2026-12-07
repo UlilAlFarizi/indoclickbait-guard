@@ -1,0 +1,730 @@
+import re
+import socket
+import time
+from pathlib import Path
+
+import pytest
+import requests
+from fastapi.testclient import TestClient
+
+ISO_UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+@pytest.fixture()
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    db_file = tmp_path / "test_indoclickbait.db"
+    monkeypatch.setenv("INDOCLICKBAIT_DB_PATH", str(db_file))
+    from backend.main import app
+
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_health_endpoint_returns_ready_contract(client: TestClient):
+    resp = client.get("/api/v1/health")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["version"] == "1.0.0"
+    assert body["model_loaded"] is True
+    assert body["model_name"] == "Logistic Regression (all_agree)"
+    assert body["pattern_memory_count"] == 3313
+    assert body["database_status"] == "connected"
+    assert ISO_UTC_RE.match(body["timestamp"])
+
+
+def test_health_returns_503_when_database_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # Arahkan path DB ke direktori (bukan file) agar sqlite3 gagal membuka koneksi
+    invalid_db_dir = tmp_path / "folder_bukan_file_db"
+    invalid_db_dir.mkdir()
+    from backend import main as backend_main
+
+    monkeypatch.setenv("INDOCLICKBAIT_DB_PATH", str(invalid_db_dir))
+    with TestClient(backend_main.app, raise_server_exceptions=False) as broken_client:
+        resp = broken_client.get("/api/v1/health")
+
+    assert resp.status_code == 503
+    err = resp.json()["error"]
+    assert err["code"] == "SERVICE_UNAVAILABLE"
+    assert isinstance(err["message"], str) and len(err["message"]) > 0
+
+
+def test_health_returns_503_when_ml_artifacts_missing(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from backend import main as backend_main
+
+    monkeypatch.setattr(backend_main, "MODEL_ARTIFACT_PATH", tmp_path / "missing_model.joblib")
+    resp = client.get("/api/v1/health")
+    assert resp.status_code == 503
+    err = resp.json()["error"]
+    assert err["code"] == "SERVICE_UNAVAILABLE"
+
+
+def test_unknown_route_returns_standard_404_error(client: TestClient):
+    resp = client.get("/api/v1/endpoint-tidak-terdaftar")
+    assert resp.status_code == 404
+    body = resp.json()
+    assert set(body.keys()) == {"error"}
+    assert body["error"]["code"] == "NOT_FOUND"
+    assert isinstance(body["error"]["message"], str)
+
+
+def test_cors_allows_frontend_dev_origins(client: TestClient):
+    for origin in ("http://localhost:5173", "http://127.0.0.1:5173"):
+        resp = client.options(
+            "/api/v1/health",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.headers.get("access-control-allow-origin") == origin
+
+
+def test_predict_direct_clickbait_and_saves_history(client: TestClient):
+    payload = {
+        "title": "  Ternyata Ini Rahasia Timnas Indonesia Menang Telak, Nomor 3 Bikin Kaget!  ",
+        "body": (
+            "Timnas Indonesia meraih kemenangan tiga gol tanpa balas berkat strategi "
+            "pressing tinggi dan kedisiplinan lini pertahanan sejak babak pertama."
+        ),
+    }
+    t0 = time.perf_counter()
+    resp = client.post("/api/v1/predict", json=payload)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    assert resp.status_code == 200
+    assert elapsed_ms < 500.0
+    body = resp.json()
+    assert body["id"] >= 1
+    assert body["source_type"] == "direct"
+    assert (
+        body["title"]
+        == "Ternyata Ini Rahasia Timnas Indonesia Menang Telak, Nomor 3 Bikin Kaget!"
+    )
+    assert body["label"] == "clickbait"
+    assert 50.0 <= body["clickbait_score"] <= 100.0
+    assert body["risk_category"] in ("Clickbait Ringan", "Clickbait Tinggi")
+    assert "ternyata" in body["trigger_words"]
+    assert "nomor 3" in body["trigger_words"]
+    assert "bikin kaget" in body["trigger_words"]
+    assert body["body_similarity"] is not None
+    assert 0.0 <= body["body_similarity"] <= 1.0
+    assert 0.0 <= body["pattern_similarity"] <= 1.0
+    assert body["inference_time_ms"] < 500.0
+    assert ISO_UTC_RE.match(body["created_at"])
+
+    hist = client.get("/api/v1/history").json()
+    assert hist["pagination"]["total_items"] == 1
+    assert hist["data"][0]["id"] == body["id"]
+    assert hist["data"][0]["source_type"] == "direct"
+    assert hist["data"][0]["source_url"] is None
+    assert hist["data"][0]["source_domain"] is None
+
+
+def test_predict_normalizes_empty_body_to_null(client: TestClient):
+    resp = client.post(
+        "/api/v1/predict",
+        json={
+            "title": "Bank Indonesia Pertahankan Suku Bunga Acuan di Level 5,75 Persen",
+            "body": "   ",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["label"] == "non-clickbait"
+    assert body["risk_category"] == "Informatif"
+    assert body["body_similarity"] is None
+
+
+def test_predict_validation_errors_and_malformed_json(client: TestClient):
+    short_resp = client.post("/api/v1/predict", json={"title": "  ab  "})
+    assert short_resp.status_code == 422
+    short_err = short_resp.json()["error"]
+    assert short_err["code"] == "VALIDATION_ERROR"
+    assert any(item["field"] == "title" for item in short_err["details"])
+
+    long_resp = client.post("/api/v1/predict", json={"title": "A" * 501})
+    assert long_resp.status_code == 422
+    assert long_resp.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    malformed_resp = client.post(
+        "/api/v1/predict",
+        content="{judul_rusak",
+        headers={"Content-Type": "application/json"},
+    )
+    assert malformed_resp.status_code == 400
+    assert malformed_resp.json()["error"]["code"] == "BAD_REQUEST"
+
+
+def test_predict_batch_vectorized_summary_and_optional_history(client: TestClient):
+    titles = [
+        "Bank Indonesia Pertahankan Suku Bunga Acuan di Level 5,75 Persen",
+        "Waduh! Begini Potret Terbaru Rumah Mewah Artis Ini yang Bikin Melongo!",
+    ]
+    t0 = time.perf_counter()
+    resp = client.post(
+        "/api/v1/predict-batch",
+        json={"titles": titles, "save_history": False},
+    )
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    assert resp.status_code == 200
+    assert elapsed_ms < 500.0
+    body = resp.json()
+    assert len(body["items"]) == 2
+    assert body["items"][0]["index"] == 0
+    assert body["items"][0]["label"] == "non-clickbait"
+    assert body["items"][1]["index"] == 1
+    assert body["items"][1]["label"] == "clickbait"
+
+    summary = body["summary"]
+    assert summary["total_items"] == 2
+    assert summary["clickbait_count"] == 1
+    assert summary["non_clickbait_count"] == 1
+    assert summary["clickbait_ratio"] == 0.5
+    assert 0.0 <= summary["average_clickbait_score"] <= 100.0
+    assert summary["total_inference_time_ms"] < 500.0
+
+    # save_history=False tidak boleh menulis ke SQLite
+    assert client.get("/api/v1/history").json()["pagination"]["total_items"] == 0
+
+    # save_history=True wajib menulis semua item ke SQLite dengan source_type="batch"
+    resp_saved = client.post(
+        "/api/v1/predict-batch",
+        json={"titles": titles, "save_history": True},
+    )
+    assert resp_saved.status_code == 200
+    hist = client.get("/api/v1/history?source_type=batch").json()
+    assert hist["pagination"]["total_items"] == 2
+
+    # Validasi batas array 1..100
+    assert client.post("/api/v1/predict-batch", json={"titles": []}).status_code == 422
+    assert (
+        client.post(
+            "/api/v1/predict-batch",
+            json={"titles": ["Judul Berita Valid Nasional"] * 101},
+        ).status_code
+        == 422
+    )
+
+
+def test_history_pagination_ordering_and_filters(client: TestClient):
+    empty = client.get("/api/v1/history").json()
+    assert empty["data"] == []
+    assert empty["pagination"] == {
+        "page": 1,
+        "page_size": 20,
+        "total_items": 0,
+        "total_pages": 0,
+        "has_next": False,
+        "has_prev": False,
+    }
+
+    samples = [
+        "Bank Indonesia Pertahankan Suku Bunga Acuan di Level 5,75 Persen",
+        "Kementerian Keuangan Laporkan Realisasi Anggaran Pendapatan Negara",
+        "Ternyata Ini Rahasia Rumah Mewah Artis Itu, Nomor 3 Bikin Kaget!",
+    ]
+    created_ids = [
+        client.post("/api/v1/predict", json={"title": s}).json()["id"] for s in samples
+    ]
+
+    page1 = client.get("/api/v1/history?page=1&page_size=2").json()
+    assert len(page1["data"]) == 2
+    # Urutan terbaru lebih dulu (id DESC saat timestamp sama)
+    assert page1["data"][0]["id"] == created_ids[2]
+    assert page1["data"][1]["id"] == created_ids[1]
+    assert page1["pagination"] == {
+        "page": 1,
+        "page_size": 2,
+        "total_items": 3,
+        "total_pages": 2,
+        "has_next": True,
+        "has_prev": False,
+    }
+
+    page2 = client.get("/api/v1/history?page=2&page_size=2").json()
+    assert len(page2["data"]) == 1
+    assert page2["data"][0]["id"] == created_ids[0]
+    assert page2["pagination"]["has_next"] is False
+    assert page2["pagination"]["has_prev"] is True
+
+    only_cb = client.get("/api/v1/history?label=clickbait").json()
+    assert only_cb["pagination"]["total_items"] == 1
+    assert only_cb["data"][0]["label"] == "clickbait"
+
+    only_info = client.get("/api/v1/history?risk_category=Informatif").json()
+    assert only_info["pagination"]["total_items"] == 2
+
+    searched = client.get("/api/v1/history?q=suku%20bunga").json()
+    assert searched["pagination"]["total_items"] == 1
+    assert "Suku Bunga" in searched["data"][0]["title"]
+
+
+class _FakeHTTPResponse:
+    def __init__(
+        self,
+        status_code: int = 200,
+        body_bytes: bytes = b"",
+        headers: dict[str, str] | None = None,
+        encoding: str = "utf-8",
+    ) -> None:
+        self.status_code = status_code
+        self._body_bytes = body_bytes
+        self.headers = headers or {"Content-Type": "text/html; charset=utf-8"}
+        self.encoding = encoding
+        self.apparent_encoding = encoding
+
+    def iter_content(self, chunk_size: int = 16384):
+        for idx in range(0, len(self._body_bytes), chunk_size):
+            yield self._body_bytes[idx : idx + chunk_size]
+
+    def close(self) -> None:
+        return None
+
+
+def _stub_public_dns(monkeypatch: pytest.MonkeyPatch, ip: str = "93.184.216.34") -> None:
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 80))]
+
+    monkeypatch.setattr("socket.getaddrinfo", fake_getaddrinfo)
+
+
+def test_predict_url_rejects_ssrf_targets(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    blocked_urls = [
+        "ftp://kompas.com/berita.html",
+        "file:///C:/Windows/win.ini",
+        "http://localhost:8000/api/v1/health",
+        "http://127.0.0.1:8000/rahasia",
+        "http://10.0.0.5/jaringan-internal",
+        "http://172.16.10.2/panel-internal",
+        "http://192.168.1.1/perangkat-lokal",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[::1]/lokal",
+        "http://intranet-lokal/berita",
+    ]
+    for bad_url in blocked_urls:
+        resp = client.post("/api/v1/predict-url", json={"url": bad_url})
+        assert resp.status_code == 422, f"URL seharusnya ditolak: {bad_url}"
+        assert resp.json()["error"]["code"] == "UNSUPPORTED_URL"
+
+    # Domain publik yang ternyata resolve ke IP privat (DNS rebinding / SSRF)
+    _stub_public_dns(monkeypatch, ip="192.168.10.25")
+    dns_ssrf_resp = client.post(
+        "/api/v1/predict-url",
+        json={"url": "https://portal-samaran.co.id/read/berita-hari-ini"},
+    )
+    assert dns_ssrf_resp.status_code == 422
+    assert dns_ssrf_resp.json()["error"]["code"] == "UNSUPPORTED_URL"
+
+
+def test_predict_url_blocks_ssrf_via_http_redirect(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    _stub_public_dns(monkeypatch, ip="93.184.216.34")
+
+    def fake_get(url, **kwargs):
+        return _FakeHTTPResponse(
+            status_code=302,
+            headers={"Location": "http://127.0.0.1:8000/api/v1/health"},
+        )
+
+    monkeypatch.setattr("requests.get", fake_get)
+    resp = client.post(
+        "/api/v1/predict-url",
+        json={"url": "https://portal-publik.co.id/artikel-redirect"},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "UNSUPPORTED_URL"
+
+
+def test_predict_url_timeout_8s_and_upstream_error(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    _stub_public_dns(monkeypatch, ip="93.184.216.34")
+    captured_timeouts: list[float] = []
+
+    def fake_timeout_get(url, **kwargs):
+        captured_timeouts.append(kwargs.get("timeout"))
+        raise requests.Timeout("Waktu tunggu unduhan habis")
+
+    monkeypatch.setattr("requests.get", fake_timeout_get)
+    timeout_resp = client.post(
+        "/api/v1/predict-url",
+        json={"url": "https://nasional.kompas.com/read/lambat"},
+    )
+    assert timeout_resp.status_code == 504
+    assert timeout_resp.json()["error"]["code"] == "UPSTREAM_TIMEOUT"
+    assert captured_timeouts == [8.0]
+
+    def fake_500_get(url, **kwargs):
+        return _FakeHTTPResponse(status_code=503, body_bytes=b"Kesalahan layanan portal berita")
+
+    monkeypatch.setattr("requests.get", fake_500_get)
+    err_resp = client.post(
+        "/api/v1/predict-url",
+        json={"url": "https://nasional.kompas.com/read/gagal"},
+    )
+    assert err_resp.status_code == 502
+    assert err_resp.json()["error"]["code"] == "UPSTREAM_FETCH_ERROR"
+
+
+def test_predict_url_extraction_failed_when_title_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    _stub_public_dns(monkeypatch, ip="93.184.216.34")
+    html_tanpa_judul = b"<html><head><title>RI</title></head><body><p>Isi pendek</p></body></html>"
+    monkeypatch.setattr(
+        "requests.get",
+        lambda url, **kwargs: _FakeHTTPResponse(200, html_tanpa_judul),
+    )
+    resp = client.post(
+        "/api/v1/predict-url",
+        json={"url": "https://nasional.kompas.com/read/tanpa-judul"},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "EXTRACTION_FAILED"
+
+
+def test_predict_url_success_sanitizes_broken_entities_and_saves_history(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    _stub_public_dns(monkeypatch, ip="93.184.216.34")
+    sample_html = """
+    <html>
+      <head>
+        <meta property="og:title" content="Pemerintah&amp;nbsp;Tetapkan amp;nbsp; Aturan &amp;quot;Baru&amp;quot; Subsidi Energi 2027" />
+      </head>
+      <body>
+        <nav><p>Menu Navigasi Portal</p></nav>
+        <article>
+          <p>Pemerintah resmi menetapkan skema baru penyaluran subsidi energi tepat sasaran mulai Januari 2027 mendatang bagi masyarakat berpenghasilan rendah di seluruh wilayah Indonesia.</p>
+          <p>Kebijakan subsidiamp;nbsp;energi ini disusun bersama Kementerian Keuangan dan Kementerian ESDM untuk menjaga daya beli rumah tangga serta stabilitas fiskal nasional sepanjang tahun anggaran baru.</p>
+        </article>
+      </body>
+    </html>
+    """.encode("utf-8")
+
+    monkeypatch.setattr(
+        "requests.get",
+        lambda url, **kwargs: _FakeHTTPResponse(200, sample_html),
+    )
+
+    target_url = "https://Nasional.Kompas.com:443/read/2026/12/07/14000011/pemerintah-tetapkan-aturan-baru-subsidi-energi-2027"
+    t0 = time.perf_counter()
+    resp = client.post("/api/v1/predict-url", json={"url": target_url})
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    assert resp.status_code == 200
+    assert elapsed_ms < 500.0
+    body = resp.json()
+    assert body["source_type"] == "url"
+    assert body["source_url"] == target_url
+    assert body["source_domain"] == "nasional.kompas.com"
+    assert body["title"] == 'Pemerintah Tetapkan Aturan "Baru" Subsidi Energi 2027'
+    assert "nbsp" not in body["title"].lower()
+    assert body["body_excerpt"] is not None
+    assert len(body["body_excerpt"]) <= 280
+    assert "nbsp" not in body["body_excerpt"].lower()
+    assert body["label"] == "non-clickbait"
+    assert body["risk_category"] == "Informatif"
+    assert body["body_similarity"] is not None
+    assert 0.0 <= body["body_similarity"] <= 1.0
+    assert body["inference_time_ms"] < 500.0
+    assert body["scrape_time_ms"] >= 0.0
+    assert ISO_UTC_RE.match(body["created_at"])
+
+    # Pastikan tersimpan di history & dapat dicari melalui source_domain
+    hist = client.get("/api/v1/history?q=kompas.com").json()
+    assert hist["pagination"]["total_items"] == 1
+    assert hist["data"][0]["source_domain"] == "nasional.kompas.com"
+
+
+def test_predict_url_without_article_body_sets_null_excerpt_and_similarity(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    _stub_public_dns(monkeypatch, ip="93.184.216.34")
+    html_judul_saja = """
+    <html>
+      <head><title>Ternyata Ini 7 Rahasia Artis Terkenal yang Bikin Kaget Netizen!</title></head>
+      <body><div><span>Galeri Foto</span></div></body>
+    </html>
+    """.encode("utf-8")
+
+    monkeypatch.setattr(
+        "requests.get",
+        lambda url, **kwargs: _FakeHTTPResponse(200, html_judul_saja),
+    )
+
+    resp = client.post(
+        "/api/v1/predict-url",
+        json={"url": "https://hiburan.portalberita.id/galeri/rahasia-artis"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["label"] == "clickbait"
+    assert body["body_excerpt"] is None
+    assert body["body_similarity"] is None
+
+
+def test_feedback_creates_record_and_computes_is_correction(client: TestClient):
+    pred = client.post(
+        "/api/v1/predict",
+        json={"title": "Begini Penjelasan BMKG soal Cuaca Panas di Jawa Timur Pekan Ini"},
+    ).json()
+
+    t0 = time.perf_counter()
+    resp = client.post(
+        "/api/v1/feedback",
+        json={
+            "title": "  Begini Penjelasan BMKG soal Cuaca Panas di Jawa Timur Pekan Ini  ",
+            "predicted": "clickbait",
+            "actual": "non-clickbait",
+            "analysis_id": pred["id"],
+            "notes": "  Kata 'begini' dipakai pada konteks penjelasan resmi BMKG yang informatif.  ",
+        },
+    )
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    assert resp.status_code == 201
+    assert elapsed_ms < 500.0
+    body = resp.json()
+    assert body["id"] >= 1
+    assert body["analysis_id"] == pred["id"]
+    assert body["title"] == "Begini Penjelasan BMKG soal Cuaca Panas di Jawa Timur Pekan Ini"
+    assert body["predicted"] == "clickbait"
+    assert body["actual"] == "non-clickbait"
+    assert body["is_correction"] is True
+    assert (
+        body["notes"]
+        == "Kata 'begini' dipakai pada konteks penjelasan resmi BMKG yang informatif."
+    )
+    assert ISO_UTC_RE.match(body["created_at"])
+
+    confirm_resp = client.post(
+        "/api/v1/feedback",
+        json={
+            "title": "Bank Indonesia Pertahankan Suku Bunga Acuan di Level 5,75 Persen",
+            "predicted": "non-clickbait",
+            "actual": "non-clickbait",
+        },
+    )
+    assert confirm_resp.status_code == 201
+    confirm_body = confirm_resp.json()
+    assert confirm_body["analysis_id"] is None
+    assert confirm_body["is_correction"] is False
+    assert confirm_body["notes"] is None
+
+
+def test_feedback_returns_404_when_analysis_id_not_found(client: TestClient):
+    resp = client.post(
+        "/api/v1/feedback",
+        json={
+            "title": "Begini Penjelasan BMKG soal Cuaca Panas di Jawa Timur Pekan Ini",
+            "predicted": "clickbait",
+            "actual": "non-clickbait",
+            "analysis_id": 99999,
+        },
+    )
+    assert resp.status_code == 404
+    err = resp.json()["error"]
+    assert err["code"] == "NOT_FOUND"
+    assert "99999" in err["message"]
+
+
+def test_feedback_idempotency_replay_and_payload_mismatch(client: TestClient):
+    payload = {
+        "title": "Begini Penjelasan BMKG soal Cuaca Panas di Jawa Timur Pekan Ini",
+        "predicted": "clickbait",
+        "actual": "non-clickbait",
+        "notes": "Judul resmi instansi pemerintah.",
+    }
+    headers = {"Idempotency-Key": "idem-feedback-bmkg-001"}
+
+    first_resp = client.post("/api/v1/feedback", json=payload, headers=headers)
+    assert first_resp.status_code == 201
+    assert first_resp.headers.get("Idempotent-Replayed") is None
+    first_body = first_resp.json()
+
+    replay_resp = client.post("/api/v1/feedback", json=payload, headers=headers)
+    assert replay_resp.status_code == 201
+    assert replay_resp.headers.get("Idempotent-Replayed") == "true"
+    assert replay_resp.json() == first_body
+
+    # Key sama tetapi payload berbeda -> 422 IDEMPOTENCY_KEY_REUSED
+    different_payload = {**payload, "actual": "clickbait"}
+    reused_resp = client.post(
+        "/api/v1/feedback",
+        json=different_payload,
+        headers=headers,
+    )
+    assert reused_resp.status_code == 422
+    assert reused_resp.json()["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
+
+    # Key melebihi batas 128 karakter -> 422 VALIDATION_ERROR
+    too_long_resp = client.post(
+        "/api/v1/feedback",
+        json=payload,
+        headers={"Idempotency-Key": "k" * 129},
+    )
+    assert too_long_resp.status_code == 422
+    assert too_long_resp.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_feedback_idempotency_in_flight_returns_409_conflict(client: TestClient):
+    from backend.database import compute_feedback_hash, get_connection, utc_now_iso
+
+    payload = {
+        "title": "Ternyata Ini Rahasia Timnas Indonesia Menang Telak!",
+        "predicted": "clickbait",
+        "actual": "clickbait",
+        "analysis_id": None,
+        "notes": None,
+    }
+    idem_key = "idem-inflight-concurrent-777"
+    req_hash = compute_feedback_hash(payload)
+
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO idempotency_keys (
+                idempotency_key, request_hash, status, response_json, created_at
+            )
+            VALUES (?, ?, 'in_progress', NULL, ?)
+            """,
+            (idem_key, req_hash, utc_now_iso()),
+        )
+        conn.commit()
+
+    conflict_resp = client.post(
+        "/api/v1/feedback",
+        json=payload,
+        headers={"Idempotency-Key": idem_key},
+    )
+    assert conflict_resp.status_code == 409
+    assert conflict_resp.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
+
+
+def test_feedback_failed_404_releases_idempotency_key(client: TestClient):
+    idem_key = "idem-release-on-404"
+    bad_resp = client.post(
+        "/api/v1/feedback",
+        json={
+            "title": "Begini Penjelasan BMKG soal Cuaca Panas di Jawa Timur Pekan Ini",
+            "predicted": "clickbait",
+            "actual": "non-clickbait",
+            "analysis_id": 88888,
+        },
+        headers={"Idempotency-Key": idem_key},
+    )
+    assert bad_resp.status_code == 404
+
+    retry_valid_resp = client.post(
+        "/api/v1/feedback",
+        json={
+            "title": "Begini Penjelasan BMKG soal Cuaca Panas di Jawa Timur Pekan Ini",
+            "predicted": "clickbait",
+            "actual": "non-clickbait",
+            "analysis_id": None,
+        },
+        headers={"Idempotency-Key": idem_key},
+    )
+    assert retry_valid_resp.status_code == 201
+
+
+def test_all_six_endpoints_latency_under_500ms(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    _stub_public_dns(monkeypatch, ip="93.184.216.34")
+    html_artikel = """
+    <html>
+      <head><meta property="og:title" content="Bank Indonesia Pertahankan Suku Bunga Acuan Nasional" /></head>
+      <body>
+        <article>
+          <p>Bank Indonesia memutuskan untuk mempertahankan suku bunga acuan demi menjaga stabilitas nilai tukar rupiah dan mengendalikan inflasi domestik.</p>
+        </article>
+      </body>
+    </html>
+    """.encode("utf-8")
+    monkeypatch.setattr(
+        "requests.get",
+        lambda url, **kwargs: _FakeHTTPResponse(200, html_artikel),
+    )
+
+    # 1. GET /api/v1/health
+    t0 = time.perf_counter()
+    r_health = client.get("/api/v1/health")
+    ms_health = (time.perf_counter() - t0) * 1000.0
+    assert r_health.status_code == 200 and ms_health < 500.0
+
+    # 2. POST /api/v1/predict
+    t0 = time.perf_counter()
+    r_pred = client.post(
+        "/api/v1/predict",
+        json={"title": "Ternyata Ini 5 Fakta Unik yang Bikin Netizen Melongo, Nomor 3 Mengejutkan!"},
+    )
+    ms_pred = (time.perf_counter() - t0) * 1000.0
+    assert r_pred.status_code == 200 and ms_pred < 500.0
+
+    # 3. POST /api/v1/predict-url
+    t0 = time.perf_counter()
+    r_url = client.post(
+        "/api/v1/predict-url",
+        json={"url": "https://ekonomi.kompas.com/read/2026/12/07/suku-bunga"},
+    )
+    ms_url = (time.perf_counter() - t0) * 1000.0
+    assert r_url.status_code == 200 and ms_url < 500.0
+
+    # 4. POST /api/v1/predict-batch (10, 50, dan 100 judul)
+    base_10 = [
+        "TERUNGKAP! Begini Kronologi Kejadian Viral yang Bikin Heboh Warga!",
+        "Kementerian Keuangan Melaporkan Realisasi Anggaran Pendapatan dan Belanja Negara",
+        "5 Fakta Mengejutkan Sosok Pengusaha Muda Ini, Nomor 3 Bikin Melongo!",
+        "Timnas Indonesia Berhasil Mengalahkan Lawannya Dua Gol Tanpa Balas",
+        "Waduh! Gara-Gara Hal Sepele Ini Artis Terkenal Itu Banjir Komentar",
+        "Badan Meteorologi Memprakirakan Hujan Lebat di Wilayah Sumatera Utara",
+        "Intip Potret Liburan Selebritas Ini yang Bikin Netizen Penasaran!",
+        "Harga Beras di Pasar Induk Cipinang Tercatat Stabil Awal Bulan Ini",
+        "Tak Disangka, Ternyata Ini Alasan Pelatih Mengganti Penjaga Gawang!",
+        "Dewan Perwakilan Rakyat Menggelar Rapat Paripurna Pembahasan Undang-Undang",
+    ]
+    for size in (10, 50, 100):
+        t0 = time.perf_counter()
+        r_batch = client.post(
+            "/api/v1/predict-batch",
+            json={"titles": base_10 * (size // 10), "save_history": False},
+        )
+        ms_batch = (time.perf_counter() - t0) * 1000.0
+        assert r_batch.status_code == 200 and ms_batch < 500.0
+
+    # 5. POST /api/v1/feedback
+    t0 = time.perf_counter()
+    r_fb = client.post(
+        "/api/v1/feedback",
+        json={
+            "title": "Bank Indonesia Pertahankan Suku Bunga Acuan Nasional",
+            "predicted": "non-clickbait",
+            "actual": "non-clickbait",
+            "analysis_id": r_pred.json()["id"],
+        },
+        headers={"Idempotency-Key": "idem-latency-benchmark"},
+    )
+    ms_fb = (time.perf_counter() - t0) * 1000.0
+    assert r_fb.status_code == 201 and ms_fb < 500.0
+
+    # 6. GET /api/v1/history
+    t0 = time.perf_counter()
+    r_hist = client.get("/api/v1/history?page=1&page_size=20")
+    ms_hist = (time.perf_counter() - t0) * 1000.0
+    assert r_hist.status_code == 200 and ms_hist < 500.0
+
+
+
+
