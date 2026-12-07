@@ -13,9 +13,11 @@
   - Pembuatan `ml/predictor.py` (`predict_title` & `predict_batch` tervektorisasi dengan Clickbait Meter, kategori risiko, Explainable Highlight, Headline-to-Body Cosine Similarity, dan Pattern Memory)
   - Verifikasi unit testing `pytest` pada `tests/test_preprocessing.py` dan `tests/test_predictor.py` (`8 passed`)
   - Pembuatan `ml/export_bab4.py` & ekspor artefak evaluasi Bab 4 (5-Fold Out-of-Fold Confusion Matrix `bab4_confusion_matrix.svg`, Top 15 FP/FN `bab4_misclassified_samples.csv`, dan `bab4_evaluation_report.json`)
+  - Pembuatan `ml/eval_temporal_2026.py` (`--collect` & `--evaluate`) dan penarikan 50 judul berita terbaru Desember 2026 dari 11 portal RSS Indonesia lintas 5 kategori ke `data/external/uji_berita_2026.csv`
 - Sedang Dikerjakan:
-  - Persiapan pembuatan backend RESTful API FastAPI & penyimpanan SQLite
+  - Pelabelan manual kolom `actual_label` pada `data/external/uji_berita_2026.csv` sebelum menjalankan `python -m ml.eval_temporal_2026 --evaluate`
 - Langkah Berikutnya:
-  1. Buat backend FastAPI (`/api/v1/health`, `/api/v1/predict`, `/api/v1/predict-url` dengan BeautifulSoup4, `/api/v1/predict-batch`, `/api/v1/feedback`) + SQLite & pengujian endpoint (`pytest` / `httpx`)
-  2. Buat skrip benchmark kompleksitas & latency (1 judul, URL scraping, serta batch 10, 50, dan 100 judul)
-  3. Buat Web Dashboard React + Vite + Tailwind CSS
+  1. Jalankan `python -m ml.eval_temporal_2026 --evaluate` setelah `actual_label` di `data/external/uji_berita_2026.csv` selesai diisi untuk menghasilkan `ml/artifacts/bab4_temporal_2026_report.json`
+  2. Buat backend FastAPI (`/api/v1/health`, `/api/v1/predict`, `/api/v1/predict-url` dengan BeautifulSoup4, `/api/v1/predict-batch`, `/api/v1/feedback`) + SQLite & pengujian endpoint (`pytest` / `httpx`)
+  3. Buat skrip benchmark kompleksitas & latency (1 judul, URL scraping, serta batch 10, 50, dan 100 judul)
+  4. Buat Web Dashboard React + Vite + Tailwind CSS
