@@ -1,0 +1,25 @@
+﻿# Environment & secrets
+venv/
+.venv/
+.env
+.env.local
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Dataset mentah & model berukuran besar
+data/raw/
+*.zip
+*.joblib
+*.pkl
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/

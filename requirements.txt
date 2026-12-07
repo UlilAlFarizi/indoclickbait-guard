@@ -1,0 +1,12 @@
+﻿pandas
+numpy
+scikit-learn
+PySastrawi
+joblib
+fastapi
+uvicorn
+pydantic
+beautifulsoup4
+requests
+pytest
+httpx
