@@ -1,7 +1,7 @@
 # PROGRESS.md — Status Proyek IndoClickbait Guard
 
 ## Status Saat Ini
-- Fase: Minggu 5–6 — Integrasi Sistem Selesai (ML + Backend FastAPI + Frontend Editorial UI), Siap Benchmark & UAT
+- Fase: Minggu 6 — Benchmark Skalabilitas & Penyempurnaan UX Editorial Selesai, Siap Black-Box & UAT
 - Sudah Selesai:
   - Proposal Final PjBL selesai
   - Struktur folder proyek, `.gitignore`, `requirements.txt`, `SPEC.md`, `AGENTS.md`, `napkin.md`, dan 2 skill lokal terpasang
@@ -19,9 +19,10 @@
   - Implementasi Backend FastAPI di `backend/` (`main.py`, `schemas.py`, `database.py`, `scraper.py`) untuk 6 endpoint `/api/v1/*` sesuai `API_CONTRACT.md`, database SQLite dengan klaim `Idempotency-Key` atomik, scraper `BeautifulSoup4` anti-SSRF (validasi DNS publik per hop redirect & sanitasi entitas HTML rusak), serta 22 pengujian endpoint di `tests/test_api.py` (`pytest`: `30 passed`)
   - Implementasi Frontend Editorial Fact-Checking Desk di `frontend/` (React + TypeScript + Vite + Tailwind CSS) mencakup pemeriksaan Judul & Teks, Tautan URL, Batch CSV/teks hingga 100 judul, Clickbait Meter aksesibel, Explainable Highlight kata pemicu, perbandingan Cosine Similarity, panel feedback ber-idempotensi, serta tabel arsip riwayat terpaginasi (`npm run build` lulus tanpa error)
   - Integrasi sistem akhir: pengecualian file runtime SQLite (`data/*.db`, `data/*.db-journal`, `data/*.db-wal`) di `.gitignore` dan verifikasi keutuhan wilayah `ml/` (`git diff ml/` kosong)
+  - Pembuatan & eksekusi skrip benchmark empiris `scripts/benchmark_latency.py` -> `reports/benchmark_latency.json` untuk skalabilitas `predict_batch` pada `N = [1, 5, 10, 25, 50, 100]` (`N=1` mean `3,35 ms` hingga `N=100` mean `19,05 ms`, biaya `0,1905 ms/judul`, speedup `19,41x`) serta ke-6 endpoint FastAPI (seluruh P95 `< 31 ms`, lulus SLA `< 500 ms`)
+  - Penyempurnaan UX Editorial Desk di `frontend/` meliputi pembersih otomatis teks promosi *copy-paste* portal berita beserta tombol **Urungkan**, peringatan lembut URL beranda portal di tab **Cek URL**, panel **7 Sinyal Leksikal** berfont `JetBrains Mono`, animasi halus `ClickbaitMeter`, aksen garis atas kategori risiko, dan tombol **Salin Ringkasan** pada `ResultCard.tsx`
 - Sedang Dikerjakan:
-  - Persiapan skrip benchmark kompleksitas & latensi serta pengujian Black-Box / UAT
+  - Persiapan pengujian Black-Box Web terintegrasi dan User Acceptance Testing (UAT)
 - Langkah Berikutnya:
-  1. Buat dan jalankan skrip benchmark kompleksitas & latency (1 judul, URL scraping, serta batch 10, 50, dan 100 judul)
-  2. Jalankan pengujian Black-Box Web terintegrasi (FastAPI + React Editorial UI) dan dokumentasikan skenario uji
-  3. Laksanakan User Acceptance Testing (UAT >= 15 responden, target kepuasan >= 80%) dan finalisasi laporan PjBL
+  1. Jalankan pengujian Black-Box Web terintegrasi (FastAPI + React Editorial UI) dan dokumentasikan skenario uji
+  2. Laksanakan User Acceptance Testing (UAT >= 15 responden, target kepuasan >= 80%) dan finalisasi laporan PjBL
