@@ -21,6 +21,8 @@
 - [2026-12-07] Mengembangkan `backend/` dan `frontend/` secara paralel tanpa kontrak terkunci berisiko menimbulkan drift field JSON atau perubahan tak sengaja di `ml/` -> Lakukan sebaliknya: kunci skema di `API_CONTRACT.md`, jaga `ml/` tetap read-only (`git diff ml/` kosong), dan pisahkan commit atomik per wilayah kerja.
 - [2026-12-16] Mendaftarkan middleware HTTP `X-API-Key` setelah `CORSMiddleware` membuat error `401/403/429` kehilangan header CORS dan menyembunyikan sisa kuota dari frontend -> Lakukan sebaliknya: daftarkan middleware auth sebelum `app.add_middleware(CORSMiddleware, ...)` (urutan LIFO Starlette) dan daftarkan `X-RateLimit-*` serta `Retry-After` pada `expose_headers`.
 - [2026-12-16] Memanggil `hmac.compare_digest(str, str)` langsung pada header mentah gagal saat menerima karakter non-ASCII dan state rate limiter in-memory dapat bocor antar-tes -> Lakukan sebaliknya: encode string ke UTF-8 `bytes` sebelum `hmac.compare_digest` dan bersihkan bucket rate limiter pada `lifespan` aplikasi.
+- [2026-12-16] `git add`/`git commit` di sandbox gagal `Unable to create .git/index.lock: Permission denied` -> Lakukan sebaliknya: jalankan hanya langkah `git add` dan `git commit` dengan izin di luar sandbox, sisanya (pytest, build, skrip) tetap di sandbox.
+- [2026-12-16] Skrip pelatihan memakai `matplotlib` padahal tidak ada di `requirements.txt` -> Lakukan sebaliknya: impor `matplotlib` secara opsional (`try/except ImportError`) dan tetap simpan JSON & CSV; jangan menambah dependensi tanpa izin.
 
 ## Kode & Git
 - [2026-12-07] Commit tanpa verifikasi -> Lakukan sebaliknya: jalankan tes atau skrip pengecekan dulu sebelum commit, dan jangan commit `data/raw/` atau `venv/`.
