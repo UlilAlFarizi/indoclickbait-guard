@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertCircle,
   CheckCircle2,
   Database,
@@ -7,8 +8,10 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
+import { useCallback, useState } from 'react';
 import { API_ACCESS_KEYS } from '../lib/api';
 import type { ApiAccessMode, HealthResponse, RateLimitQuota } from '../types/api';
+import { EpochEvaluationModal } from './EpochEvaluationModal';
 
 interface EditorialHeaderProps {
   health: HealthResponse | null;
@@ -40,6 +43,8 @@ export function EditorialHeader({
   const remaining = rateLimitQuota?.remaining ?? null;
   const limit = rateLimitQuota?.limit ?? activeModeMeta.defaultLimit;
   const isLowQuota = remaining !== null && remaining <= 2;
+  const [isEpochOpen, setIsEpochOpen] = useState(false);
+  const closeEpoch = useCallback(() => setIsEpochOpen(false), []);
 
   return (
     <header className="border-b border-slate-800 bg-gradient-to-r from-[#0F172A] to-[#1E3A8A] text-white">
@@ -57,6 +62,14 @@ export function EditorialHeader({
               Perkakas pemeriksaan judul sensasional, penyorotan frasa pemicu rasa penasaran, dan
               pengukuran koherensi judul terhadap isi berita berbasis Hybrid Machine Learning.
             </p>
+            <button
+              type="button"
+              onClick={() => setIsEpochOpen(true)}
+              className="inline-flex items-center gap-2 rounded border border-amber-300/60 bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-amber-400/25"
+            >
+              <Activity className="h-4 w-4" aria-hidden="true" />
+              <span>Evaluasi Per Epoch</span>
+            </button>
           </div>
 
           <div className="flex flex-col gap-3 rounded-lg border border-white/15 bg-slate-950/45 p-3.5 text-xs sm:min-w-92">
@@ -173,6 +186,7 @@ export function EditorialHeader({
           </div>
         </div>
       </div>
+      <EpochEvaluationModal open={isEpochOpen} onClose={closeEpoch} />
     </header>
   );
 }

@@ -151,3 +151,23 @@ export interface HistoryResponse {
 }
 
 export type SingleAnalysisResult = PredictResponse | PredictUrlResponse | HistoryItem;
+
+export interface EpochMetrics {
+  epoch: number;
+  train_loss: number;
+  val_loss: number;
+  train_accuracy: number;
+  val_accuracy: number;
+  val_precision: number;
+  val_recall: number;
+  val_f1: number;
+  epoch_time_ms: number;
+}
+
+export interface TrainingEpochsResponse {
+  generated_at: string;
+  config: Record<string, unknown>;
+  best_epoch: number;
+  best_epoch_metric: string;
+  history: EpochMetrics[];
+}

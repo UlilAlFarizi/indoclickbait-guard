@@ -14,6 +14,7 @@ import type {
   PredictUrlRequest,
   PredictUrlResponse,
   RateLimitQuota,
+  TrainingEpochsResponse,
 } from '../types/api';
 
 export const API_BASE_URL = (
@@ -172,6 +173,10 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return requestJson<HealthResponse>('/api/v1/health', { method: 'GET', signal });
+}
+
+export function fetchTrainingEpochs(signal?: AbortSignal): Promise<TrainingEpochsResponse> {
+  return requestJson<TrainingEpochsResponse>('/api/v1/training-epochs', { method: 'GET', signal });
 }
 
 export function predictHeadline(body: PredictRequest): Promise<PredictResponse> {
