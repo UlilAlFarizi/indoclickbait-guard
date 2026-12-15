@@ -4,11 +4,17 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Header, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from backend.auth import (
+    commercial_api_key_middleware,
+    optional_api_key_header,
+    reset_rate_limiter,
+)
 
 from backend.database import (
     AnalysisNotFoundError,
@@ -111,8 +117,10 @@ def _warmup_ml_and_db() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    reset_rate_limiter()
     _warmup_ml_and_db()
     yield
+    reset_rate_limiter()
 
 
 app = FastAPI(
@@ -120,7 +128,10 @@ app = FastAPI(
     description="REST API deteksi clickbait dan kemiripan teks portal berita online Indonesia.",
     version=API_VERSION,
     lifespan=lifespan,
+    dependencies=[Depends(optional_api_key_header)],
 )
+
+app.middleware("http")(commercial_api_key_middleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -128,7 +139,13 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Idempotent-Replayed"],
+    expose_headers=[
+        "Idempotent-Replayed",
+        "Retry-After",
+        "X-RateLimit-Tier",
+        "X-RateLimit-Limit",
+        "X-RateLimit-Remaining",
+    ],
 )
 
 

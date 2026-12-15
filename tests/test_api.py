@@ -726,5 +726,125 @@ def test_all_six_endpoints_latency_under_500ms(
     assert r_hist.status_code == 200 and ms_hist < 500.0
 
 
+def test_auth_requires_valid_api_key_when_enabled_and_exempts_health(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("REQUIRE_API_KEY", "true")
+
+    # /api/v1/health dan /openapi.json tetap terbuka tanpa X-API-Key
+    health_resp = client.get("/api/v1/health")
+    assert health_resp.status_code == 200
+    openapi_resp = client.get("/openapi.json")
+    assert openapi_resp.status_code == 200
+    security_schemes = openapi_resp.json().get("components", {}).get("securitySchemes", {})
+    assert any(scheme.get("name") == "X-API-Key" for scheme in security_schemes.values())
+
+    # Tanpa header X-API-Key -> 401 UNAUTHORIZED_API_KEY + header CORS tetap terpasang
+    missing_resp = client.post(
+        "/api/v1/predict",
+        json={"title": "Bank Indonesia Pertahankan Suku Bunga Acuan Nasional"},
+        headers={"Origin": "http://localhost:5173"},
+    )
+    assert missing_resp.status_code == 401
+    assert missing_resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    missing_body = missing_resp.json()
+    assert set(missing_body.keys()) == {"error"}
+    assert missing_body["error"]["code"] == "UNAUTHORIZED_API_KEY"
+    assert isinstance(missing_body["error"]["message"], str)
+
+    # Header X-API-Key kosong, palsu, spoofing tier, atau byte latin-1 non-ASCII -> 401
+    for bad_key in ("   ", "kunci_palsu_2026", "icg_free_demo_2026:pro", b"kunci-\xe9-latin1"):
+        invalid_resp = client.get(
+            "/api/v1/history",
+            headers={"X-API-Key": bad_key},
+        )
+        assert invalid_resp.status_code == 401
+        assert invalid_resp.json()["error"]["code"] == "UNAUTHORIZED_API_KEY"
+
+
+def test_auth_free_tier_allows_single_predict_and_blocks_batch_with_403(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("REQUIRE_API_KEY", "true")
+    free_headers = {
+        "X-API-Key": "icg_free_demo_2026",
+        "Origin": "http://localhost:5173",
+    }
+
+    ok_resp = client.post(
+        "/api/v1/predict",
+        json={"title": "Bank Indonesia Pertahankan Suku Bunga Acuan di Level 5,75 Persen"},
+        headers=free_headers,
+    )
+    assert ok_resp.status_code == 200
+    assert ok_resp.headers.get("X-RateLimit-Tier") == "free"
+    assert ok_resp.headers.get("X-RateLimit-Limit") == "10"
+    assert ok_resp.headers.get("X-RateLimit-Remaining") == "9"
+
+    batch_resp = client.post(
+        "/api/v1/predict-batch",
+        json={"titles": ["Bank Indonesia Pertahankan Suku Bunga Acuan Nasional"]},
+        headers=free_headers,
+    )
+    assert batch_resp.status_code == 403
+    assert batch_resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    batch_err = batch_resp.json()
+    assert set(batch_err.keys()) == {"error"}
+    assert batch_err["error"]["code"] == "TIER_UPGRADE_REQUIRED"
+
+
+def test_auth_pro_tier_allows_predict_batch_with_120_quota(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("REQUIRE_API_KEY", "true")
+    pro_headers = {"X-API-Key": "icg_pro_redaksi_2026"}
+
+    batch_resp = client.post(
+        "/api/v1/predict-batch",
+        json={
+            "titles": [
+                "Bank Indonesia Pertahankan Suku Bunga Acuan di Level 5,75 Persen",
+                "Ternyata Ini Rahasia Timnas Indonesia Menang Telak, Nomor 3 Bikin Kaget!",
+            ],
+            "save_history": False,
+        },
+        headers=pro_headers,
+    )
+    assert batch_resp.status_code == 200
+    assert len(batch_resp.json()["items"]) == 2
+    assert batch_resp.headers.get("X-RateLimit-Tier") == "pro"
+    assert batch_resp.headers.get("X-RateLimit-Limit") == "120"
+    assert batch_resp.headers.get("X-RateLimit-Remaining") == "119"
+
+
+def test_auth_sliding_window_rate_limit_returns_429_and_headers(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("REQUIRE_API_KEY", "true")
+    free_headers = {
+        "X-API-Key": "icg_free_demo_2026",
+        "Origin": "http://127.0.0.1:5173",
+    }
+
+    for expected_remaining in range(9, -1, -1):
+        resp = client.get("/api/v1/history", headers=free_headers)
+        assert resp.status_code == 200
+        assert resp.headers.get("X-RateLimit-Remaining") == str(expected_remaining)
+
+    limited_resp = client.get("/api/v1/history", headers=free_headers)
+    assert limited_resp.status_code == 429
+    assert limited_resp.headers.get("access-control-allow-origin") == "http://127.0.0.1:5173"
+    assert limited_resp.headers.get("X-RateLimit-Tier") == "free"
+    assert limited_resp.headers.get("X-RateLimit-Limit") == "10"
+    assert limited_resp.headers.get("X-RateLimit-Remaining") == "0"
+    retry_after = limited_resp.headers.get("Retry-After")
+    assert retry_after is not None and int(retry_after) >= 1
+
+    err_body = limited_resp.json()
+    assert set(err_body.keys()) == {"error"}
+    assert err_body["error"]["code"] == "RATE_LIMIT_EXCEEDED"
+
+
+
 
 
