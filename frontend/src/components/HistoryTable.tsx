@@ -1,13 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Archive, ChevronLeft, ChevronRight, Eye, RefreshCw } from 'lucide-react';
 import { ApiRequestError, fetchHistory } from '../lib/api';
-import type {
-  HistoryItem,
-  HistoryResponse,
-  PredictionLabel,
-  RiskCategory,
-  SourceType,
-} from '../types/api';
+import type { HistoryItem, HistoryResponse, PredictionLabel, RiskCategory, SourceType } from '../types/api';
 import { HistoryFiltersBar } from './HistoryFiltersBar';
 import { RiskBadge } from './RiskBadge';
 
@@ -38,14 +32,7 @@ export function HistoryTable({ refreshTrigger, selectedId, onSelectHistoryItem }
     setErrorMsg(null);
 
     fetchHistory(
-      {
-        page,
-        page_size: 10,
-        label: labelFilter || undefined,
-        risk_category: riskFilter || undefined,
-        source_type: sourceFilter || undefined,
-        q: appliedQuery || undefined,
-      },
+      { page, page_size: 10, label: labelFilter || undefined, risk_category: riskFilter || undefined, source_type: sourceFilter || undefined, q: appliedQuery || undefined },
       controller.signal,
     )
       .then((res) => setHistoryData(res))
@@ -53,9 +40,7 @@ export function HistoryTable({ refreshTrigger, selectedId, onSelectHistoryItem }
         if (err instanceof DOMException && err.name === 'AbortError') return;
         setErrorMsg(err instanceof ApiRequestError ? err.message : 'Gagal memuat riwayat analisis.');
       })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoading(false);
-      });
+      .finally(() => { if (!controller.signal.aborted) setIsLoading(false); });
 
     return () => controller.abort();
   }, [page, labelFilter, riskFilter, sourceFilter, appliedQuery, refreshTrigger, manualReload]);
@@ -140,8 +125,12 @@ export function HistoryTable({ refreshTrigger, selectedId, onSelectHistoryItem }
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white">
-                {historyData.data.map((item) => (
-                  <tr key={item.id} className={selectedId === item.id ? 'bg-blue-50/60' : 'hover:bg-slate-50/80'}>
+                {historyData.data.map((item, idx) => (
+                  <tr
+                    key={item.id}
+                    style={{ animationDelay: `${Math.min(idx * 35, 315)}ms` }}
+                    className={`animate-editorial-row ${selectedId === item.id ? 'bg-blue-50/60' : 'hover:bg-slate-50/80'}`}
+                  >
                     <td className="px-3 py-3 align-top">
                       <div className="font-mono font-semibold tabular-nums text-slate-800">#{item.id}</div>
                       <span className="mt-0.5 inline-block rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 uppercase">

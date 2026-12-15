@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Gauge } from 'lucide-react';
 import type { PredictionLabel, RiskCategory } from '../types/api';
+import { CountUp } from './CountUp';
 import { getRiskVisualTone } from './RiskBadge';
 
 interface ClickbaitMeterProps {
@@ -39,7 +40,7 @@ export function ClickbaitMeter({ score, riskCategory, label }: ClickbaitMeterPro
           <span
             className={`font-mono text-2xl font-bold tabular-nums transition-colors duration-500 sm:text-3xl ${tone.scoreTextClass}`}
           >
-            {formattedScore}%
+            <CountUp to={clamped} decimals={2} suffix="%" />
           </span>
           <span className="rounded bg-slate-200/80 px-2 py-0.5 font-mono text-xs font-medium text-slate-800">
             {label === 'clickbait' ? 'CLICKBAIT' : 'NON-CLICKBAIT'}

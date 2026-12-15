@@ -4,16 +4,28 @@ export type SourceType = 'direct' | 'url' | 'batch';
 
 export type ErrorCode =
   | 'BAD_REQUEST'
+  | 'UNAUTHORIZED_API_KEY'
+  | 'TIER_UPGRADE_REQUIRED'
   | 'NOT_FOUND'
   | 'IDEMPOTENCY_CONFLICT'
   | 'VALIDATION_ERROR'
   | 'UNSUPPORTED_URL'
   | 'EXTRACTION_FAILED'
   | 'IDEMPOTENCY_KEY_REUSED'
+  | 'RATE_LIMIT_EXCEEDED'
   | 'UPSTREAM_FETCH_ERROR'
   | 'SERVICE_UNAVAILABLE'
   | 'UPSTREAM_TIMEOUT'
   | 'INTERNAL_ERROR';
+
+export type ApiAccessMode = 'academic' | 'free' | 'pro';
+
+export interface RateLimitQuota {
+  tier: string | null;
+  limit: number | null;
+  remaining: number | null;
+  retryAfterSeconds: number | null;
+}
 
 export interface APIErrorResponse {
   error: {

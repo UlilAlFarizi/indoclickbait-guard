@@ -1,6 +1,7 @@
 import { Clock, Download, Layers } from 'lucide-react';
 import { downloadBatchResultsCsv } from '../lib/csv';
 import type { PredictBatchResponse } from '../types/api';
+import { CountUp } from './CountUp';
 import { getRiskVisualTone, RiskBadge } from './RiskBadge';
 
 interface BatchResultsViewProps {
@@ -9,14 +10,6 @@ interface BatchResultsViewProps {
 
 export function BatchResultsView({ batchResult }: BatchResultsViewProps) {
   const { summary, items } = batchResult;
-  const ratioPct = (summary.clickbait_ratio * 100).toLocaleString('id-ID', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  });
-  const avgScore = summary.average_clickbait_score.toLocaleString('id-ID', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
 
   return (
     <section
@@ -53,7 +46,7 @@ export function BatchResultsView({ batchResult }: BatchResultsViewProps) {
             Total Diperiksa
           </span>
           <p className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900">
-            {summary.total_items}
+            <CountUp to={summary.total_items} decimals={0} />
           </p>
         </div>
         <div className="rounded border border-red-200 bg-red-50/60 p-3">
@@ -61,8 +54,10 @@ export function BatchResultsView({ batchResult }: BatchResultsViewProps) {
             Terindikasi Clickbait
           </span>
           <p className="mt-1 font-mono text-xl font-bold tabular-nums text-red-900">
-            {summary.clickbait_count}{' '}
-            <span className="text-xs font-medium">({ratioPct}%)</span>
+            <CountUp to={summary.clickbait_count} decimals={0} />{' '}
+            <span className="text-xs font-medium">
+              (<CountUp to={summary.clickbait_ratio * 100} decimals={1} suffix="%" />)
+            </span>
           </p>
         </div>
         <div className="rounded border border-emerald-200 bg-emerald-50/60 p-3">
@@ -70,7 +65,7 @@ export function BatchResultsView({ batchResult }: BatchResultsViewProps) {
             Judul Informatif
           </span>
           <p className="mt-1 font-mono text-xl font-bold tabular-nums text-emerald-900">
-            {summary.non_clickbait_count}
+            <CountUp to={summary.non_clickbait_count} decimals={0} />
           </p>
         </div>
         <div className="rounded border border-slate-200 bg-slate-50 p-3">
@@ -78,7 +73,7 @@ export function BatchResultsView({ batchResult }: BatchResultsViewProps) {
             Rerata Skor Meter
           </span>
           <p className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900">
-            {avgScore}%
+            <CountUp to={summary.average_clickbait_score} decimals={2} suffix="%" />
           </p>
         </div>
       </div>
@@ -95,10 +90,14 @@ export function BatchResultsView({ batchResult }: BatchResultsViewProps) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 bg-white">
-            {items.map((item) => {
+            {items.map((item, idx) => {
               const tone = getRiskVisualTone(item.risk_category);
               return (
-                <tr key={item.index} className="hover:bg-slate-50/80">
+                <tr
+                  key={item.index}
+                  className="animate-editorial-row hover:bg-slate-50/80"
+                  style={{ animationDelay: `${Math.min(idx * 30, 360)}ms` }}
+                >
                   <td className="px-3 py-3 font-mono tabular-nums text-slate-500 align-top">
                     {item.index + 1}
                   </td>

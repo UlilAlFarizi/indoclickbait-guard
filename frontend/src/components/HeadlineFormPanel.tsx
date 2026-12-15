@@ -60,9 +60,7 @@ export function HeadlineFormPanel({
     }
 
     setTitleInput(nextRawValue);
-    if (undoOriginalTitle) {
-      setUndoOriginalTitle(null);
-    }
+    if (undoOriginalTitle) setUndoOriginalTitle(null);
   }
 
   function handleTitlePaste(e: React.ClipboardEvent<HTMLInputElement>) {
@@ -172,9 +170,7 @@ export function HeadlineFormPanel({
       <div>
         <label htmlFor="body-input" className="block text-xs font-bold text-slate-800">
           Paragraf Isi Berita{' '}
-          <span className="font-normal text-slate-500">
-            (Opsional — untuk mengukur Cosine Similarity Judul–Isi)
-          </span>
+          <span className="font-normal text-slate-500">(Opsional — untuk mengukur Cosine Similarity Judul–Isi)</span>
         </label>
         <textarea
           id="body-input"
@@ -192,11 +188,7 @@ export function HeadlineFormPanel({
         disabled={isLoading}
         className="inline-flex w-full items-center justify-center gap-2 rounded bg-[#0F172A] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1E3A8A] disabled:opacity-50 sm:w-auto"
       >
-        {isLoading ? (
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <SearchCheck className="h-4 w-4" aria-hidden="true" />
-        )}
+        {isLoading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <SearchCheck className="h-4 w-4" aria-hidden="true" />}
         <span>{isLoading ? 'Menganalisis Judul...' : 'Periksa Judul Berita'}</span>
       </button>
     </form>

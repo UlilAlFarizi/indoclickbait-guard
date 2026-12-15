@@ -1,4 +1,5 @@
 import type {
+  ApiAccessMode,
   APIErrorResponse,
   ErrorCode,
   FeedbackRequest,
@@ -12,11 +13,82 @@ import type {
   PredictResponse,
   PredictUrlRequest,
   PredictUrlResponse,
+  RateLimitQuota,
 } from '../types/api';
 
 export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000'
 ).replace(/\/+$/, '');
+
+export const API_ACCESS_KEYS: Record<ApiAccessMode, string | null> = {
+  academic: null,
+  free: 'icg_free_demo_2026',
+  pro: 'icg_pro_redaksi_2026',
+};
+
+const STORAGE_MODE_KEY = 'icg_api_access_mode';
+type QuotaListener = (quota: RateLimitQuota | null) => void;
+
+let currentAccessMode: ApiAccessMode = readInitialMode();
+let latestRateLimitQuota: RateLimitQuota | null = null;
+const quotaListeners = new Set<QuotaListener>();
+
+function readInitialMode(): ApiAccessMode {
+  if (typeof window === 'undefined') return 'academic';
+  try {
+    const saved = window.sessionStorage.getItem(STORAGE_MODE_KEY);
+    if (saved === 'free' || saved === 'pro' || saved === 'academic') return saved;
+  } catch {
+    // Abaikan apabila sessionStorage dibatasi peramban
+  }
+  return 'academic';
+}
+
+export function getApiAccessMode(): ApiAccessMode {
+  return currentAccessMode;
+}
+
+export function getLatestRateLimitQuota(): RateLimitQuota | null {
+  return latestRateLimitQuota;
+}
+
+export function setApiAccessMode(mode: ApiAccessMode): void {
+  currentAccessMode = mode;
+  latestRateLimitQuota = null;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.setItem(STORAGE_MODE_KEY, mode);
+    } catch {
+      // Abaikan apabila sessionStorage tidak tersedia
+    }
+  }
+  quotaListeners.forEach((listener) => listener(latestRateLimitQuota));
+}
+
+export function subscribeRateLimitQuota(listener: QuotaListener): () => void {
+  quotaListeners.add(listener);
+  return () => {
+    quotaListeners.delete(listener);
+  };
+}
+
+function captureRateLimitHeaders(headers: Headers): void {
+  const remainingRaw = headers.get('x-ratelimit-remaining');
+  if (remainingRaw === null) return;
+  const limitRaw = headers.get('x-ratelimit-limit');
+  const retryRaw = headers.get('retry-after');
+  const remaining = Number.parseInt(remainingRaw, 10);
+  const limit = limitRaw !== null ? Number.parseInt(limitRaw, 10) : null;
+  const retry = retryRaw !== null ? Number.parseInt(retryRaw, 10) : null;
+
+  latestRateLimitQuota = {
+    tier: headers.get('x-ratelimit-tier'),
+    limit: Number.isFinite(limit) ? limit : null,
+    remaining: Number.isFinite(remaining) ? remaining : null,
+    retryAfterSeconds: Number.isFinite(retry) ? retry : null,
+  };
+  quotaListeners.forEach((listener) => listener(latestRateLimitQuota));
+}
 
 export class ApiRequestError extends Error {
   readonly code: ErrorCode;
@@ -33,9 +105,7 @@ export class ApiRequestError extends Error {
 }
 
 function isApiErrorPayload(payload: unknown): payload is APIErrorResponse {
-  if (typeof payload !== 'object' || payload === null || !('error' in payload)) {
-    return false;
-  }
+  if (typeof payload !== 'object' || payload === null || !('error' in payload)) return false;
   const err = (payload as { error: unknown }).error;
   return (
     typeof err === 'object' &&
@@ -47,6 +117,7 @@ function isApiErrorPayload(payload: unknown): payload is APIErrorResponse {
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const activeKey = path === '/api/v1/health' ? null : API_ACCESS_KEYS[currentAccessMode];
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -54,13 +125,12 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       headers: {
         Accept: 'application/json',
         ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(activeKey ? { 'X-API-Key': activeKey } : {}),
         ...init?.headers,
       },
     });
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw err;
-    }
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new ApiRequestError(
       `Tidak dapat terhubung ke layanan API (${API_BASE_URL}). Pastikan server FastAPI sedang aktif.`,
       'SERVICE_UNAVAILABLE',
@@ -69,9 +139,10 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     );
   }
 
+  captureRateLimitHeaders(response.headers);
+
   let payload: unknown = null;
-  const contentType = response.headers.get('content-type') ?? '';
-  if (contentType.includes('application/json')) {
+  if ((response.headers.get('content-type') ?? '').includes('application/json')) {
     try {
       payload = await response.json();
     } catch {
@@ -136,9 +207,7 @@ export function submitFeedback(
 ): Promise<FeedbackResponse> {
   return requestJson<FeedbackResponse>('/api/v1/feedback', {
     method: 'POST',
-    headers: {
-      'Idempotency-Key': idempotencyKey,
-    },
+    headers: { 'Idempotency-Key': idempotencyKey },
     body: JSON.stringify({
       title: body.title.trim(),
       predicted: body.predicted,
@@ -160,8 +229,9 @@ export function fetchHistory(
   if (params.risk_category) query.set('risk_category', params.risk_category);
   if (params.source_type) query.set('source_type', params.source_type);
   if (params.q && params.q.trim().length > 0) query.set('q', params.q.trim());
-
-  const queryString = query.toString();
-  const suffix = queryString ? `?${queryString}` : '';
-  return requestJson<HistoryResponse>(`/api/v1/history${suffix}`, { method: 'GET', signal });
+  const qs = query.toString();
+  return requestJson<HistoryResponse>(`/api/v1/history${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+    signal,
+  });
 }

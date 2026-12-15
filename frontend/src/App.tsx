@@ -8,14 +8,20 @@ import { ResultCard } from './components/ResultCard';
 import {
   ApiRequestError,
   fetchHealth,
+  getApiAccessMode,
+  getLatestRateLimitQuota,
   predictBatch,
   predictHeadline,
   predictUrl,
+  setApiAccessMode,
+  subscribeRateLimitQuota,
 } from './lib/api';
 import type {
+  ApiAccessMode,
   HealthResponse,
   HistoryItem,
   PredictBatchResponse,
+  RateLimitQuota,
   SingleAnalysisResult,
 } from './types/api';
 
@@ -24,6 +30,11 @@ export function App() {
   const [isCheckingHealth, setIsCheckingHealth] = useState(true);
   const [healthError, setHealthError] = useState<string | null>(null);
 
+  const [apiMode, setApiModeState] = useState<ApiAccessMode>(() => getApiAccessMode());
+  const [rateLimitQuota, setRateLimitQuota] = useState<RateLimitQuota | null>(() =>
+    getLatestRateLimitQuota(),
+  );
+
   const [mode, setMode] = useState<InspectionMode>('title');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
@@ -31,6 +42,8 @@ export function App() {
   const [singleResult, setSingleResult] = useState<SingleAnalysisResult | null>(null);
   const [batchResult, setBatchResult] = useState<PredictBatchResponse | null>(null);
   const [historyRefreshTick, setHistoryRefreshTick] = useState(0);
+
+  useEffect(() => subscribeRateLimitQuota(setRateLimitQuota), []);
 
   const loadHealth = useCallback(() => {
     setIsCheckingHealth(true);
@@ -51,6 +64,12 @@ export function App() {
   useEffect(() => {
     loadHealth();
   }, [loadHealth]);
+
+  function handleApiModeChange(nextMode: ApiAccessMode) {
+    setApiAccessMode(nextMode);
+    setApiModeState(nextMode);
+    setAnalysisError(null);
+  }
 
   async function handleAnalyzeHeadline(title: string, body: string | null) {
     setIsAnalyzing(true);
@@ -116,6 +135,9 @@ export function App() {
         isCheckingHealth={isCheckingHealth}
         healthError={healthError}
         onRefreshHealth={loadHealth}
+        apiMode={apiMode}
+        rateLimitQuota={rateLimitQuota}
+        onApiModeChange={handleApiModeChange}
       />
 
       <main className="mx-auto w-full max-w-7xl flex-1 space-y-8 px-4 py-6 sm:px-6 lg:px-8">

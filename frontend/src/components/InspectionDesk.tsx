@@ -1,15 +1,9 @@
 import { useRef, useState } from 'react';
-import {
-  AlertCircle,
-  AlertTriangle,
-  FileSpreadsheet,
-  FileText,
-  Link2,
-  Loader2,
-} from 'lucide-react';
+import { AlertCircle, AlertTriangle, FileSpreadsheet, FileText, Link2, Loader2 } from 'lucide-react';
 import { checkPortalHomepageUrl } from '../lib/headlineUtils';
 import { BatchCsvPanel } from './BatchCsvPanel';
 import { HeadlineFormPanel } from './HeadlineFormPanel';
+import { SpotlightCard } from './SpotlightCard';
 
 export type InspectionMode = 'title' | 'url' | 'batch';
 
@@ -63,9 +57,7 @@ export function InspectionDesk({
     setValidationError(null);
     const trimmed = urlInput.trim();
     if (!/^https?:\/\/.+/i.test(trimmed)) {
-      setValidationError(
-        'Masukkan tautan artikel berita lengkap dengan awalan http:// atau https://.',
-      );
+      setValidationError('Masukkan tautan artikel berita lengkap dengan awalan http:// atau https://.');
       return;
     }
     await onSubmitUrl(trimmed);
@@ -74,8 +66,9 @@ export function InspectionDesk({
   const displayedError = validationError ?? errorMessage;
 
   return (
-    <section
-      aria-label="Meja Input Pemeriksaan Berita"
+    <SpotlightCard
+      as="section"
+      ariaLabel="Meja Input Pemeriksaan Berita"
       className="rounded-lg border border-slate-200 bg-white shadow-xs"
     >
       <div
@@ -89,9 +82,7 @@ export function InspectionDesk({
           return (
             <button
               key={tab.id}
-              ref={(el) => {
-                tabRefs.current[idx] = el;
-              }}
+              ref={(el) => { tabRefs.current[idx] = el; }}
               id={`tab-${tab.id}`}
               type="button"
               role="tab"
@@ -150,16 +141,12 @@ export function InspectionDesk({
                     aria-live="polite"
                     className="mt-2 flex items-start gap-2 rounded border border-amber-300 bg-amber-50/90 p-2.5 text-xs text-amber-950"
                   >
-                    <AlertTriangle
-                      className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
-                      aria-hidden="true"
-                    />
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
                     <p className="leading-relaxed">
                       <strong className="font-semibold">Tautan Beranda Terdeteksi:</strong> URL{' '}
                       <span className="font-mono font-medium">{homepageCheck.hostname}</span> belum
                       mengarah ke artikel spesifik. Tempelkan tautan berita lengkap (mis.{' '}
-                      <span className="font-mono">.../read/...</span>) agar judul dan paragraf isi
-                      terbaca akurat.
+                      <span className="font-mono">.../read/...</span>) agar judul dan paragraf isi terbaca akurat.
                     </p>
                   </div>
                 )}
@@ -207,6 +194,6 @@ export function InspectionDesk({
           </div>
         )}
       </div>
-    </section>
+    </SpotlightCard>
   );
 }

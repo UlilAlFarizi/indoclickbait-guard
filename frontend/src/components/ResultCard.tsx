@@ -8,6 +8,7 @@ import { HighlightedHeadline } from './HighlightedHeadline';
 import { LexicalSignalsPanel } from './LexicalSignalsPanel';
 import { getRiskVisualTone, RiskBadge } from './RiskBadge';
 import { SimilarityComparison } from './SimilarityComparison';
+import { SpotlightCard } from './SpotlightCard';
 
 interface ResultCardProps {
   result: SingleAnalysisResult;
@@ -77,9 +78,11 @@ export function ResultCard({ result }: ResultCardProps) {
   }
 
   return (
-    <section
-      aria-labelledby="analysis-result-heading"
-      className={`space-y-5 rounded-lg border border-slate-200 border-t-4 ${tone.topBorderClass} bg-white p-5 shadow-xs transition-colors duration-300`}
+    <SpotlightCard
+      as="section"
+      ariaLabelledBy="analysis-result-heading"
+      contentClassName="space-y-5"
+      className={`rounded-lg border border-slate-200 border-t-4 ${tone.topBorderClass} bg-white p-5 shadow-xs transition-colors duration-300`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
         <div className="flex items-center gap-2">
@@ -134,6 +137,6 @@ export function ResultCard({ result }: ResultCardProps) {
         title={result.title}
         predicted={result.label}
       />
-    </section>
+    </SpotlightCard>
   );
 }

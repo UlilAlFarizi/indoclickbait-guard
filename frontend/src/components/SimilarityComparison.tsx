@@ -1,5 +1,6 @@
 import { Clock, Database, ExternalLink, FileText, Globe, Scale } from 'lucide-react';
 import type { SingleAnalysisResult } from '../types/api';
+import { CountUp } from './CountUp';
 
 interface SimilarityComparisonProps {
   result: SingleAnalysisResult;
@@ -67,10 +68,10 @@ export function SimilarityComparison({ result }: SimilarityComparisonProps) {
             <div className="mt-3 space-y-2">
               <div className="flex items-baseline justify-between">
                 <span className="font-mono text-2xl font-bold tabular-nums text-slate-900">
-                  {bodySim.toFixed(4)}
+                  <CountUp to={bodySim} decimals={4} locale="dot" />
                 </span>
                 <span className="font-mono text-xs tabular-nums text-slate-600">
-                  ({(bodySim * 100).toFixed(1)}% keselarasan TF-IDF)
+                  (<CountUp to={bodySim * 100} decimals={1} locale="dot" suffix="%" /> keselarasan TF-IDF)
                 </span>
               </div>
               <div className="h-2.5 w-full overflow-hidden rounded-sm bg-slate-100 border border-slate-200">
@@ -103,10 +104,10 @@ export function SimilarityComparison({ result }: SimilarityComparisonProps) {
           <div className="mt-3 space-y-2">
             <div className="flex items-baseline justify-between">
               <span className="font-mono text-2xl font-bold tabular-nums text-slate-900">
-                {patternSim.toFixed(4)}
+                <CountUp to={patternSim} decimals={4} locale="dot" />
               </span>
               <span className="font-mono text-xs tabular-nums text-slate-600">
-                ({(patternSim * 100).toFixed(1)}% kemiripan maksimum)
+                (<CountUp to={patternSim * 100} decimals={1} locale="dot" suffix="%" /> kemiripan maksimum)
               </span>
             </div>
             <div className="h-2.5 w-full overflow-hidden rounded-sm bg-slate-100 border border-slate-200">
