@@ -848,3 +848,75 @@ def test_auth_sliding_window_rate_limit_returns_429_and_headers(
 
 
 
+def _epoch_history_payload() -> dict:
+    return {
+        "generated_at": "2026-12-16T01:00:00Z",
+        "config": {"model": "SGDClassifier(loss=log_loss)", "num_epochs": 2, "batch_size": 256},
+        "best_epoch": 2,
+        "best_epoch_metric": "val_f1",
+        "history": [
+            {
+                "epoch": number,
+                "train_loss": 0.4 - 0.05 * number,
+                "val_loss": 0.5 - 0.04 * number,
+                "train_accuracy": 0.80 + 0.02 * number,
+                "val_accuracy": 0.78 + 0.01 * number,
+                "val_precision": 0.80,
+                "val_recall": 0.70,
+                "val_f1": 0.70 + 0.02 * number,
+                "epoch_time_ms": 55.5,
+            }
+            for number in (1, 2)
+        ],
+    }
+
+
+def test_training_epochs_returns_404_when_history_missing(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import backend.main as backend_main
+
+    monkeypatch.setattr(backend_main, "EPOCH_HISTORY_PATH", tmp_path / "belum_ada.json")
+    resp = client.get("/api/v1/training-epochs")
+    assert resp.status_code == 404
+    err_body = resp.json()
+    assert set(err_body.keys()) == {"error"}
+    assert err_body["error"]["code"] == "NOT_FOUND"
+    assert "train_epoch_monitor.py" in err_body["error"]["message"]
+
+
+def test_training_epochs_returns_history_contract(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import json
+
+    import backend.main as backend_main
+
+    history_file = tmp_path / "epoch_training_history.json"
+    history_file.write_text(json.dumps(_epoch_history_payload()), encoding="utf-8")
+    monkeypatch.setattr(backend_main, "EPOCH_HISTORY_PATH", history_file)
+
+    resp = client.get("/api/v1/training-epochs")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["best_epoch"] == 2
+    assert body["best_epoch_metric"] == "val_f1"
+    assert [row["epoch"] for row in body["history"]] == [1, 2]
+    assert set(body["history"][0].keys()) == {
+        "epoch", "train_loss", "val_loss", "train_accuracy", "val_accuracy",
+        "val_precision", "val_recall", "val_f1", "epoch_time_ms",
+    }
+
+
+def test_training_epochs_returns_503_when_history_corrupt(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import backend.main as backend_main
+
+    history_file = tmp_path / "epoch_training_history.json"
+    history_file.write_text("{bukan json valid", encoding="utf-8")
+    monkeypatch.setattr(backend_main, "EPOCH_HISTORY_PATH", history_file)
+
+    resp = client.get("/api/v1/training-epochs")
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "SERVICE_UNAVAILABLE"

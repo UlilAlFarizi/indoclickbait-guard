@@ -278,3 +278,23 @@ class PaginationMeta(BaseModel):
 class HistoryResponse(BaseModel):
     data: list[HistoryItem]
     pagination: PaginationMeta
+
+
+class EpochMetrics(BaseModel):
+    epoch: int
+    train_loss: float
+    val_loss: float
+    train_accuracy: float
+    val_accuracy: float
+    val_precision: float
+    val_recall: float
+    val_f1: float
+    epoch_time_ms: float
+
+
+class TrainingEpochsResponse(BaseModel):
+    generated_at: str
+    config: dict[str, Any]
+    best_epoch: int
+    best_epoch_metric: str
+    history: list[EpochMetrics]

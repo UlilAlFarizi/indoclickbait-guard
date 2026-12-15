@@ -28,6 +28,7 @@ Dokumen ini merupakan **acuan tunggal (*Single Source of Truth*)** yang mengunci
 | `POST` | `/api/v1/predict-batch` | Prediksi tervektorisasi banyak judul sekaligus (1–100 judul) | `200 OK` |
 | `POST` | `/api/v1/feedback` | Simpan umpan balik / koreksi label pengguna ke SQLite (mendukung `Idempotency-Key`) | `201 Created` |
 | `GET` | `/api/v1/history` | Ambil daftar riwayat analisis dari SQLite dengan paginasi & filter | `200 OK` |
+| `GET` | `/api/v1/training-epochs` | *(Tambahan backward-compatible)* Baca riwayat pelatihan & pengujian per Epoch dari `reports/epoch_training_history.json` | `200 OK` |
 
 ---
 
@@ -361,6 +362,16 @@ Mengambil daftar riwayat analisis yang tersimpan di SQLite secara terpaginasi, d
 
 ---
 
+### 3.7 `GET /api/v1/training-epochs` (Tambahan Backward-Compatible)
+
+Endpoint baca-saja untuk pemantauan proses pelatihan per Epoch (masukan dosen). Membaca berkas `reports/epoch_training_history.json` hasil `python scripts/train_epoch_monitor.py` tanpa menjalankan pelatihan ulang.
+
+- **Request**: Tanpa query parameter dan tanpa body.
+- **Response `200 OK`**: `generated_at` (ISO-8601 UTC), `config` (objek konfigurasi pelatihan), `best_epoch` (Epoch dengan `val_f1` tertinggi), `best_epoch_metric` (`"val_f1"`), dan `history` (array 25 objek berisi `epoch`, `train_loss`, `val_loss`, `train_accuracy`, `val_accuracy`, `val_precision`, `val_recall`, `val_f1` berskala `0.0`–`1.0`, serta `epoch_time_ms`).
+- **Kondisi Gagal**: `404 NOT_FOUND` bila skrip belum pernah dijalankan; `503 SERVICE_UNAVAILABLE` bila berkas rusak atau formatnya tidak valid.
+
+---
+
 ## 4. Kontrak Tipe TypeScript (Acuan Frontend)
 
 Frontend `frontend/src/` wajib menyelaraskan definisi tipe klien HTTP dengan kontrak berikut tanpa mengubah nama properti:
@@ -504,5 +515,25 @@ export interface HistoryResponse {
     has_next: boolean;
     has_prev: boolean;
   };
+}
+
+export interface EpochMetrics {
+  epoch: number;
+  train_loss: number;
+  val_loss: number;
+  train_accuracy: number;
+  val_accuracy: number;
+  val_precision: number;
+  val_recall: number;
+  val_f1: number;
+  epoch_time_ms: number;
+}
+
+export interface TrainingEpochsResponse {
+  generated_at: string;
+  config: Record<string, unknown>;
+  best_epoch: number;
+  best_epoch_metric: string;
+  history: EpochMetrics[];
 }
 ```

@@ -45,6 +45,7 @@ from backend.schemas import (
     PredictUrlResponse,
     RiskCategory,
     SourceType,
+    TrainingEpochsResponse,
 )
 from backend.scraper import ScraperError, scrape_article
 from ml.predictor import predict_batch, predict_title
@@ -54,6 +55,7 @@ ARTIFACTS_DIR = ROOT_DIR / "ml" / "artifacts"
 MODEL_ARTIFACT_PATH = ARTIFACTS_DIR / "best_clickbait_pipeline.joblib"
 PATTERNS_ARTIFACT_PATH = ARTIFACTS_DIR / "clickbait_patterns.joblib"
 METRICS_SUMMARY_PATH = ARTIFACTS_DIR / "metrics_summary.json"
+EPOCH_HISTORY_PATH = ROOT_DIR / "reports" / "epoch_training_history.json"
 
 API_VERSION = "1.0.0"
 ALLOWED_ORIGINS = [
@@ -463,6 +465,26 @@ def get_history(
         ) from exc
 
     return HistoryResponse(data=rows, pagination=pagination)
+
+
+@app.get("/api/v1/training-epochs", response_model=TrainingEpochsResponse)
+def get_training_epochs() -> TrainingEpochsResponse:
+    if not EPOCH_HISTORY_PATH.is_file():
+        raise AppError(
+            404,
+            "NOT_FOUND",
+            "Riwayat pelatihan per epoch belum tersedia. Jalankan python scripts/train_epoch_monitor.py terlebih dahulu.",
+        )
+    try:
+        return TrainingEpochsResponse.model_validate_json(
+            EPOCH_HISTORY_PATH.read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError) as exc:
+        raise AppError(
+            503,
+            "SERVICE_UNAVAILABLE",
+            "Berkas riwayat pelatihan per epoch tidak dapat dibaca atau formatnya tidak valid.",
+        ) from exc
 
 
 @app.post("/api/v1/feedback", response_model=FeedbackResponse, status_code=201)
