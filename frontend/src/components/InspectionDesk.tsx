@@ -1,5 +1,13 @@
 import { useRef, useState } from 'react';
-import { AlertCircle, FileSpreadsheet, FileText, Link2, Loader2 } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  FileSpreadsheet,
+  FileText,
+  Link2,
+  Loader2,
+} from 'lucide-react';
+import { checkPortalHomepageUrl } from '../lib/headlineUtils';
 import { BatchCsvPanel } from './BatchCsvPanel';
 import { HeadlineFormPanel } from './HeadlineFormPanel';
 
@@ -34,6 +42,8 @@ export function InspectionDesk({
   const [urlInput, setUrlInput] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
 
+  const homepageCheck = checkPortalHomepageUrl(urlInput);
+
   function handleTabKeyDown(e: React.KeyboardEvent, index: number) {
     let nextIndex: number | null = null;
     if (e.key === 'ArrowRight') nextIndex = (index + 1) % TABS.length;
@@ -53,7 +63,9 @@ export function InspectionDesk({
     setValidationError(null);
     const trimmed = urlInput.trim();
     if (!/^https?:\/\/.+/i.test(trimmed)) {
-      setValidationError('Masukkan tautan artikel berita lengkap dengan awalan http:// atau https://.');
+      setValidationError(
+        'Masukkan tautan artikel berita lengkap dengan awalan http:// atau https://.',
+      );
       return;
     }
     await onSubmitUrl(trimmed);
@@ -131,6 +143,27 @@ export function InspectionDesk({
                   placeholder="https://nasional.kompas.com/read/..."
                   className="mt-1.5 w-full rounded border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-xs text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none sm:text-sm"
                 />
+
+                {homepageCheck.isHomepage && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="mt-2 flex items-start gap-2 rounded border border-amber-300 bg-amber-50/90 p-2.5 text-xs text-amber-950"
+                  >
+                    <AlertTriangle
+                      className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                      aria-hidden="true"
+                    />
+                    <p className="leading-relaxed">
+                      <strong className="font-semibold">Tautan Beranda Terdeteksi:</strong> URL{' '}
+                      <span className="font-mono font-medium">{homepageCheck.hostname}</span> belum
+                      mengarah ke artikel spesifik. Tempelkan tautan berita lengkap (mis.{' '}
+                      <span className="font-mono">.../read/...</span>) agar judul dan paragraf isi
+                      terbaca akurat.
+                    </p>
+                  </div>
+                )}
+
                 <p className="mt-1.5 text-xs text-slate-600">
                   Sistem akan mengunduh halaman publik, mengekstrak judul beserta paragraf artikel
                   via BeautifulSoup4, lalu menghitung skor clickbait dan koherensi judul–isi.
@@ -147,7 +180,9 @@ export function InspectionDesk({
                 ) : (
                   <Link2 className="h-4 w-4" aria-hidden="true" />
                 )}
-                <span>{isLoading ? 'Mengekstrak & Menganalisis URL...' : 'Ekstrak & Periksa URL'}</span>
+                <span>
+                  {isLoading ? 'Mengekstrak & Menganalisis URL...' : 'Ekstrak & Periksa URL'}
+                </span>
               </button>
             </form>
           </div>

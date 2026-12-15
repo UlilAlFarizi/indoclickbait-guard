@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Gauge } from 'lucide-react';
 import type { PredictionLabel, RiskCategory } from '../types/api';
 import { getRiskVisualTone } from './RiskBadge';
@@ -10,7 +11,16 @@ interface ClickbaitMeterProps {
 
 export function ClickbaitMeter({ score, riskCategory, label }: ClickbaitMeterProps) {
   const clamped = Math.min(100, Math.max(0, score));
+  const [animatedWidth, setAnimatedWidth] = useState(0);
   const tone = getRiskVisualTone(riskCategory);
+
+  useEffect(() => {
+    const frameId = window.requestAnimationFrame(() => {
+      setAnimatedWidth(clamped);
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [clamped]);
+
   const formattedScore = clamped.toLocaleString('id-ID', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -27,7 +37,7 @@ export function ClickbaitMeter({ score, riskCategory, label }: ClickbaitMeterPro
         </div>
         <div className="flex items-baseline gap-2">
           <span
-            className={`font-mono text-2xl font-bold tabular-nums sm:text-3xl ${tone.scoreTextClass}`}
+            className={`font-mono text-2xl font-bold tabular-nums transition-colors duration-500 sm:text-3xl ${tone.scoreTextClass}`}
           >
             {formattedScore}%
           </span>
@@ -45,11 +55,11 @@ export function ClickbaitMeter({ score, riskCategory, label }: ClickbaitMeterPro
           aria-valuemax={100}
           aria-valuenow={Number(clamped.toFixed(2))}
           aria-valuetext={`${formattedScore} persen — ${riskCategory}`}
-          className="relative h-3.5 w-full overflow-hidden rounded-sm border border-slate-300 bg-white"
+          className="relative h-4 w-full overflow-hidden rounded-sm border border-slate-300 bg-white"
         >
           <div
-            className={`h-full transition-all duration-300 ease-out ${tone.barClass}`}
-            style={{ width: `${clamped}%` }}
+            className={`h-full border-r-2 border-white/80 transition-[width,background-color] duration-700 ease-out motion-reduce:transition-none ${tone.barClass}`}
+            style={{ width: `${animatedWidth}%` }}
           />
           <div
             className="pointer-events-none absolute inset-y-0 left-1/2 border-l border-dashed border-slate-500/70"
@@ -63,7 +73,7 @@ export function ClickbaitMeter({ score, riskCategory, label }: ClickbaitMeterPro
 
         <div className="mt-1.5 grid grid-cols-4 font-mono text-[11px] tabular-nums text-slate-600">
           <span>0% Informatif</span>
-          <span className="text-center col-span-2">50% Ambang Clickbait Ringan</span>
+          <span className="col-span-2 text-center">50% Ambang Clickbait Ringan</span>
           <span className="text-right">75%+ Tinggi</span>
         </div>
       </div>

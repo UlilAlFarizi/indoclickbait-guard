@@ -5,6 +5,7 @@ export interface RiskVisualTone {
   badgeClass: string;
   barClass: string;
   accentBorderClass: string;
+  topBorderClass: string;
   scoreTextClass: string;
 }
 
@@ -15,6 +16,7 @@ export function getRiskVisualTone(category: RiskCategory): RiskVisualTone {
         badgeClass: 'bg-emerald-50 text-emerald-900 border-emerald-300',
         barClass: 'bg-emerald-700',
         accentBorderClass: 'border-l-emerald-700',
+        topBorderClass: 'border-t-emerald-700',
         scoreTextClass: 'text-emerald-900',
       };
     case 'Clickbait Ringan':
@@ -22,6 +24,7 @@ export function getRiskVisualTone(category: RiskCategory): RiskVisualTone {
         badgeClass: 'bg-amber-50 text-amber-900 border-amber-300',
         barClass: 'bg-amber-600',
         accentBorderClass: 'border-l-amber-600',
+        topBorderClass: 'border-t-amber-600',
         scoreTextClass: 'text-amber-900',
       };
     case 'Clickbait Tinggi':
@@ -29,6 +32,7 @@ export function getRiskVisualTone(category: RiskCategory): RiskVisualTone {
         badgeClass: 'bg-red-50 text-red-900 border-red-300',
         barClass: 'bg-red-700',
         accentBorderClass: 'border-l-red-700',
+        topBorderClass: 'border-t-red-700',
         scoreTextClass: 'text-red-900',
       };
   }
@@ -49,7 +53,9 @@ export function RiskBadge({ category, size = 'md' }: RiskBadgeProps) {
       className={`inline-flex items-center gap-1.5 rounded border font-semibold ${paddingClass} ${tone.badgeClass}`}
     >
       {category === 'Informatif' && <CheckCircle2 className={iconClass} aria-hidden="true" />}
-      {category === 'Clickbait Ringan' && <AlertTriangle className={iconClass} aria-hidden="true" />}
+      {category === 'Clickbait Ringan' && (
+        <AlertTriangle className={iconClass} aria-hidden="true" />
+      )}
       {category === 'Clickbait Tinggi' && <AlertCircle className={iconClass} aria-hidden="true" />}
       <span>{category}</span>
     </span>

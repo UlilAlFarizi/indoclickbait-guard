@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { BookmarkCheck, Loader2, SearchCheck } from 'lucide-react';
+import { BookmarkCheck, Loader2, RotateCcw, Scissors, SearchCheck } from 'lucide-react';
+import { sanitizePromoHeadline } from '../lib/headlineUtils';
 
 interface PresetExample {
   label: string;
@@ -38,6 +39,57 @@ export function HeadlineFormPanel({
 }: HeadlineFormPanelProps) {
   const [titleInput, setTitleInput] = useState('');
   const [bodyInput, setBodyInput] = useState('');
+  const [undoOriginalTitle, setUndoOriginalTitle] = useState<string | null>(null);
+  const [bypassOriginalTitle, setBypassOriginalTitle] = useState<string | null>(null);
+
+  function handleTitleChange(nextRawValue: string) {
+    if (bypassOriginalTitle && nextRawValue === bypassOriginalTitle) {
+      setTitleInput(nextRawValue);
+      return;
+    }
+
+    const isBulkInsertion = nextRawValue.length - titleInput.length > 10;
+    if (isBulkInsertion) {
+      const sanitized = sanitizePromoHeadline(nextRawValue);
+      if (sanitized.wasCleaned) {
+        setTitleInput(sanitized.cleaned);
+        setUndoOriginalTitle(sanitized.original);
+        setBypassOriginalTitle(null);
+        return;
+      }
+    }
+
+    setTitleInput(nextRawValue);
+    if (undoOriginalTitle) {
+      setUndoOriginalTitle(null);
+    }
+  }
+
+  function handleTitlePaste(e: React.ClipboardEvent<HTMLInputElement>) {
+    const pasted = e.clipboardData.getData('text');
+    if (!pasted) return;
+
+    const inputEl = e.currentTarget;
+    const start = inputEl.selectionStart ?? titleInput.length;
+    const end = inputEl.selectionEnd ?? titleInput.length;
+    const combined = `${titleInput.slice(0, start)}${pasted}${titleInput.slice(end)}`;
+
+    const sanitized = sanitizePromoHeadline(combined);
+    if (sanitized.wasCleaned) {
+      e.preventDefault();
+      onValidationError(null);
+      setTitleInput(sanitized.cleaned);
+      setUndoOriginalTitle(sanitized.original);
+      setBypassOriginalTitle(null);
+    }
+  }
+
+  function handleUndoClean() {
+    if (!undoOriginalTitle) return;
+    setTitleInput(undoOriginalTitle);
+    setBypassOriginalTitle(undoOriginalTitle);
+    setUndoOriginalTitle(null);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -66,10 +118,32 @@ export function HeadlineFormPanel({
           type="text"
           maxLength={500}
           value={titleInput}
-          onChange={(e) => setTitleInput(e.target.value)}
+          onPaste={handleTitlePaste}
+          onChange={(e) => handleTitleChange(e.target.value)}
           placeholder="Tempelkan judul berita portal online Indonesia di sini..."
           className="mt-1.5 w-full rounded border border-slate-300 bg-white px-3.5 py-2.5 font-serif text-sm text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-[#1E3A8A] focus:outline-none sm:text-base"
         />
+
+        {undoOriginalTitle && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs text-slate-800"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Scissors className="h-3.5 w-3.5 shrink-0 text-[#1E3A8A]" aria-hidden="true" />
+              <span>Teks promosi bawaan portal berita otomatis dipangkas dari judul.</span>
+            </span>
+            <button
+              type="button"
+              onClick={handleUndoClean}
+              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-semibold text-[#1E3A8A] transition hover:border-[#1E3A8A] hover:bg-slate-50"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              <span>Urungkan</span>
+            </button>
+          </div>
+        )}
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <span className="mr-1 inline-flex items-center gap-1 text-xs font-medium text-slate-500">
@@ -82,6 +156,8 @@ export function HeadlineFormPanel({
               type="button"
               onClick={() => {
                 onValidationError(null);
+                setUndoOriginalTitle(null);
+                setBypassOriginalTitle(null);
                 setTitleInput(preset.title);
                 setBodyInput(preset.body);
               }}
