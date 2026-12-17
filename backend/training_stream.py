@@ -2,9 +2,13 @@
 
 import json
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+import anyio
+from starlette.responses import StreamingResponse
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 # Sama dengan ml.train.MAIN_DATA_PATH; dipakai untuk pengecekan cepat sebelum kunci diambil.
@@ -77,6 +81,38 @@ def _generate(epochs: int, batch_size: int) -> Iterator[str]:
             )
     finally:
         TRAINING_LOCK.release()
+
+
+def close_stream(stream: Iterator[str], timeout_seconds: float = 60.0) -> None:
+    """Tutup generator agar `finally` melepas kunci; menunggu bila satu epoch masih dieksekusi di thread lain."""
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        try:
+            stream.close()  # type: ignore[attr-defined]
+            return
+        except ValueError:
+            if time.monotonic() >= deadline:
+                return
+            time.sleep(0.05)
+
+
+class TrainingStreamingResponse(StreamingResponse):
+    """SSE yang menjamin generator ditutup (dan kunci dilepas) saat klien memutus koneksi."""
+
+    def __init__(self, stream: Iterator[str]) -> None:
+        super().__init__(
+            stream,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+        self._stream = stream
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(close_stream, self._stream)
 
 
 def open_training_stream(epochs: int, batch_size: int) -> Iterator[str]:

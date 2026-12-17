@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.auth import (
@@ -59,6 +59,7 @@ from backend.scraper import ScraperError, scrape_article
 from backend.training_stream import (
     DatasetMissingError,
     TrainingBusyError,
+    TrainingStreamingResponse,
     open_training_stream,
 )
 from ml.predictor import predict_batch, predict_title
@@ -504,7 +505,7 @@ def get_training_epochs() -> TrainingEpochsResponse:
 def get_training_epochs_stream(
     epochs: int = Query(25, ge=5, le=50),
     batch_size: int = Query(128, ge=16, le=1024),
-) -> StreamingResponse:
+) -> TrainingStreamingResponse:
     try:
         stream = open_training_stream(epochs, batch_size)
     except DatasetMissingError as exc:
@@ -519,11 +520,7 @@ def get_training_epochs_stream(
             "TRAINING_ALREADY_RUNNING",
             "Simulasi pelatihan lain sedang berjalan. Tunggu hingga selesai atau hentikan terlebih dahulu.",
         ) from exc
-    return StreamingResponse(
-        stream,
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    return TrainingStreamingResponse(stream)
 
 
 @app.post("/api/v1/inspect-preprocessing", response_model=InspectPreprocessingResponse)

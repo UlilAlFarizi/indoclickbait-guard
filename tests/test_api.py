@@ -1159,3 +1159,33 @@ def test_training_stream_returns_503_when_dataset_missing(
     assert resp.status_code == 503
     assert resp.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
     assert not training_stream.TRAINING_LOCK.locked()
+
+
+def test_close_stream_releases_lock_of_suspended_and_busy_generators(tiny_training_split):
+    import threading
+
+    stream = tiny_training_split.open_training_stream(epochs=5, batch_size=32)
+    next(stream)
+    tiny_training_split.close_stream(stream)
+    assert not tiny_training_split.TRAINING_LOCK.locked()
+
+    stream = tiny_training_split.open_training_stream(epochs=5, batch_size=32)
+    running, proceed = threading.Event(), threading.Event()
+    original_sse = tiny_training_split._sse
+
+    def slow_sse(*args, **kwargs):
+        running.set()
+        proceed.wait(timeout=5)
+        return original_sse(*args, **kwargs)
+
+    tiny_training_split._sse = slow_sse
+    try:
+        worker = threading.Thread(target=lambda: (next(stream), next(stream)), daemon=True)
+        worker.start()
+        assert running.wait(timeout=5)  # generator sedang dieksekusi thread lain
+        threading.Timer(0.2, proceed.set).start()
+        tiny_training_split.close_stream(stream)
+        worker.join(timeout=5)
+    finally:
+        tiny_training_split._sse = original_sse
+    assert not tiny_training_split.TRAINING_LOCK.locked()
