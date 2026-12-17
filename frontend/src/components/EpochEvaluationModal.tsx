@@ -1,8 +1,19 @@
-﻿import { Activity, FlaskConical, GitCompareArrows, Radio, X, type LucideIcon } from 'lucide-react';
+﻿import {
+  Activity,
+  Cpu,
+  FlaskConical,
+  GitCompareArrows,
+  Radio,
+  ShieldCheck,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { AlgorithmAnalysisTab } from './AlgorithmAnalysisTab';
 import { LiveTrainingTab } from './LiveTrainingTab';
 import { MetricsErrorTab } from './MetricsErrorTab';
 import { PreprocessingFlowTab } from './PreprocessingFlowTab';
+import { SoftwareTestingTab } from './SoftwareTestingTab';
 
 interface EpochEvaluationModalProps {
   open: boolean;
@@ -17,9 +28,11 @@ interface TabDef {
 }
 
 const TABS: TabDef[] = [
-  { id: 'live', label: 'Live Training Epoch', icon: Radio, render: () => <LiveTrainingTab /> },
-  { id: 'preprocessing', label: 'Alur Preprocessing', icon: GitCompareArrows, render: () => <PreprocessingFlowTab /> },
-  { id: 'metrics', label: 'Metrik & Error Analysis', icon: FlaskConical, render: () => <MetricsErrorTab /> },
+  { id: 'live', label: 'Live Training (Epoch)', icon: Radio, render: () => <LiveTrainingTab /> },
+  { id: 'preprocessing', label: 'NLP Preprocessing', icon: GitCompareArrows, render: () => <PreprocessingFlowTab /> },
+  { id: 'metrics', label: 'Metrics & Error Analysis', icon: FlaskConical, render: () => <MetricsErrorTab /> },
+  { id: 'algorithm', label: 'Algorithm & Big-O (Live)', icon: Cpu, render: () => <AlgorithmAnalysisTab /> },
+  { id: 'testing', label: 'Software Testing (Live)', icon: ShieldCheck, render: () => <SoftwareTestingTab /> },
 ];
 
 export function EpochEvaluationModal({ open, onClose }: EpochEvaluationModalProps) {
@@ -72,30 +85,30 @@ export function EpochEvaluationModal({ open, onClose }: EpochEvaluationModalProp
         aria-modal="true"
         aria-labelledby="epoch-modal-title"
         onClick={(event) => event.stopPropagation()}
-        className="flex h-full w-full max-w-5xl flex-col overflow-y-auto border-l border-slate-300 bg-[#F8FAFC] font-mono text-slate-900 shadow-2xl"
+        className="flex h-full w-full max-w-6xl flex-col overflow-y-auto border-l border-slate-300 bg-[#F8FAFC] font-mono text-slate-900 shadow-2xl"
       >
         <div className="sticky top-0 z-10 border-b border-slate-300 bg-[#F8FAFC] px-5 pt-4">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">
               <h2 id="epoch-modal-title" className="inline-flex items-center gap-2 text-base font-bold text-slate-900">
                 <Activity className="h-5 w-5 text-[#1E3A8A]" aria-hidden="true" />
-                Evaluasi &amp; Model
+                NLP, Algorithm &amp; Testing Inspector
               </h2>
               <p className="text-xs text-slate-600">
-                Simulasi pelatihan per Epoch, alur preprocessing, serta metrik dan analisis galat model.
+                Inspeksi Live Training (Epoch), NLP Preprocessing, metrik Machine Learning, Big-O Complexity &amp; Latency, serta Live Pytest Suite via SSE Streaming.
               </p>
             </div>
             <button
               ref={closeRef}
               type="button"
               onClick={onClose}
-              aria-label="Tutup panel evaluasi dan model"
+              aria-label="Tutup NLP, Algorithm & Testing Inspector"
               className="rounded border border-slate-300 bg-white p-1.5 text-slate-700 transition hover:bg-slate-100"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <div role="tablist" aria-label="Bagian evaluasi dan model" className="mt-3 flex gap-1 overflow-x-auto">
+          <div role="tablist" aria-label="Tab NLP, Algorithm & Testing Inspector" className="mt-3 flex gap-1 overflow-x-auto">
             {TABS.map((tab, index) => {
               const selected = index === active;
               return (

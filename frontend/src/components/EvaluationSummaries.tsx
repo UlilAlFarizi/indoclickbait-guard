@@ -17,17 +17,17 @@ export function MainModelMetrics({ report }: { report: EvaluationReport }) {
     <div className="space-y-2">
       <h3 className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
         <Target className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
-        Model all_agree &bull; {report.evaluation_method} &bull; {report.total_samples.toLocaleString('id-ID')} judul
+        Model all_agree &bull; Out-of-Fold CV ({report.evaluation_method}) &bull; {report.total_samples.toLocaleString('id-ID')} judul
       </h3>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        <Stat label="Akurasi" value={pct(m.accuracy)} />
-        <Stat label="Presisi" value={pct(m.precision)} />
+        <Stat label="Accuracy" value={pct(m.accuracy)} />
+        <Stat label="Precision" value={pct(m.precision)} />
         <Stat label="Recall" value={pct(m.recall)} />
         <Stat label="F1-Score" value={pct(m.f1)} />
         <Stat label="ROC-AUC" value={pct(m.roc_auc)} />
       </dl>
       <p className="text-xs text-slate-600 tabular-nums">
-        TN {cm.tn.toLocaleString('id-ID')} &bull; FP {cm.fp.toLocaleString('id-ID')} &bull; FN{' '}
+        Confusion Matrix: TN {cm.tn.toLocaleString('id-ID')} &bull; False Positive (FP) {cm.fp.toLocaleString('id-ID')} &bull; False Negative (FN){' '}
         {cm.fn.toLocaleString('id-ID')} &bull; TP {cm.tp.toLocaleString('id-ID')}
       </p>
     </div>
@@ -40,11 +40,11 @@ export function TemporalSummary({ report }: { report: TemporalReport }) {
     <div className="space-y-2">
       <h3 className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
         <Newspaper className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
-        Uji Berita Desember 2026 &bull; {report.total_samples} judul baru
+        Temporal Evaluation (Desember 2026) &bull; {report.total_samples} judul baru
       </h3>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label="Akurasi" value={pct(m.accuracy)} />
-        <Stat label="Presisi" value={pct(m.precision)} />
+        <Stat label="Accuracy" value={pct(m.accuracy)} />
+        <Stat label="Precision" value={pct(m.precision)} />
         <Stat label="Recall" value={pct(m.recall)} />
         <Stat label="F1-Score" value={pct(m.f1)} />
       </dl>
@@ -58,14 +58,14 @@ export function BenchmarkSummary({ benchmark }: { benchmark: BenchmarkLatency })
     <div className="space-y-2">
       <h3 className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
         <Gauge className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
-        Benchmark Latensi &bull; target {benchmark.sla_target_ms} ms
+        Benchmark Latency &bull; SLA &lt; {benchmark.sla_target_ms} ms
       </h3>
       <div className="overflow-x-auto rounded border border-slate-300 bg-white">
         <table className="w-full min-w-120 border-collapse text-right text-xs tabular-nums">
-          <caption className="sr-only">Latensi predict_batch menurut jumlah judul</caption>
+          <caption className="sr-only">Latency predict_batch menurut Batch Size</caption>
           <thead className="bg-slate-800 text-slate-100">
             <tr>
-              {['Jumlah Judul', 'Rata-rata', 'P95', 'Biaya per Judul'].map((header) => (
+              {['Batch Size (N)', 'Mean Latency', 'P95 Latency', 'Cost / Title'].map((header) => (
                 <th key={header} scope="col" className="px-3 py-2 font-semibold first:text-left">{header}</th>
               ))}
             </tr>
@@ -83,8 +83,8 @@ export function BenchmarkSummary({ benchmark }: { benchmark: BenchmarkLatency })
         </table>
       </div>
       <p className="text-xs text-slate-600">
-        {benchmark.fastapi_endpoints.length} endpoint FastAPI diuji &bull;{' '}
-        {allUnderSla ? 'seluruhnya di bawah target latensi.' : 'ada endpoint yang melampaui target latensi.'}
+        {benchmark.fastapi_endpoints.length} skenario REST API diuji &bull;{' '}
+        {allUnderSla ? 'seluruhnya memenuhi SLA < 500 ms.' : 'terdapat endpoint yang melampaui SLA < 500 ms.'}
       </p>
     </div>
   );

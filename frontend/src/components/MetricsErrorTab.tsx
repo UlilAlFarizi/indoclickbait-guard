@@ -79,13 +79,13 @@ export function MetricsErrorTab() {
       ) : null}
 
       {data?.metrics_summary ? (
-        <Section title="Perbandingan Algoritma">
+        <Section title="Machine Learning Model Comparison">
           <AlgorithmComparisonTable summary={data.metrics_summary} />
         </Section>
       ) : null}
 
       {data?.evaluation_report ? (
-        <Section title="Metrik Utama Model Produksi">
+        <Section title="Out-of-Fold CV Metrics (Production Model)">
           <MainModelMetrics report={data.evaluation_report} />
         </Section>
       ) : null}
@@ -97,19 +97,19 @@ export function MetricsErrorTab() {
       ) : null}
 
       {data?.misclassified_samples ? (
-        <Section title="Analisis Salah Klasifikasi">
+        <Section title="Error Analysis: False Positive (FP) & False Negative (FN)">
           <MisclassifiedTable samples={data.misclassified_samples} />
         </Section>
       ) : null}
 
       {data?.temporal_2026 ? (
-        <Section title="Generalisasi Temporal">
+        <Section title="Temporal Generalization">
           <TemporalSummary report={data.temporal_2026} />
         </Section>
       ) : null}
 
       {data?.benchmark_latency ? (
-        <Section title="Skalabilitas & Latensi">
+        <Section title="REST API Latency & Scalability (SLA < 500 ms)">
           <BenchmarkSummary benchmark={data.benchmark_latency} />
         </Section>
       ) : null}

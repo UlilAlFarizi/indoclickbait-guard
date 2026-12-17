@@ -59,8 +59,8 @@ export function EditorialHeader({
               IndoClickbait Guard
             </h1>
             <p className="max-w-2xl text-sm leading-relaxed text-slate-200">
-              Perkakas pemeriksaan judul sensasional, penyorotan frasa pemicu rasa penasaran, dan
-              pengukuran koherensi judul terhadap isi berita berbasis Hybrid Machine Learning.
+              Perkakas verifikasi judul berita berbasis Hybrid Machine Learning &amp; NLP dengan
+              Explainable Highlight (Trigger Words), Pattern Memory, dan pengukuran Cosine Similarity.
             </p>
             <button
               type="button"
@@ -68,7 +68,7 @@ export function EditorialHeader({
               className="inline-flex items-center gap-2 rounded border border-amber-300/60 bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-amber-400/25"
             >
               <Activity className="h-4 w-4" aria-hidden="true" />
-              <span>Evaluasi &amp; Model</span>
+              <span>NLP &amp; Testing Lab</span>
             </button>
           </div>
 
@@ -76,7 +76,7 @@ export function EditorialHeader({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-3">
                 <span className="font-semibold tracking-wide text-slate-300 uppercase">
-                  Status Mesin Inferensi
+                  REST API &amp; ML Inference Engine
                 </span>
                 <button
                   type="button"
@@ -111,7 +111,7 @@ export function EditorialHeader({
                     </span>
                     <span className="inline-flex items-center gap-1 font-mono tabular-nums text-slate-200">
                       <Database className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                      <span>{health.pattern_memory_count.toLocaleString('id-ID')} pola</span>
+                      <span>Pattern Memory: {health.pattern_memory_count.toLocaleString('id-ID')}</span>
                     </span>
                   </div>
                 </div>
@@ -130,7 +130,7 @@ export function EditorialHeader({
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-semibold tracking-wide text-slate-300 uppercase">
                   <KeyRound className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                  <span>Mode Akses API</span>
+                  <span>API Access &amp; Rate Limiter</span>
                 </span>
                 {activeKey ? (
                   <span

@@ -6,7 +6,7 @@ const SCENARIO_LABELS: Record<string, string> = {
   full_main: 'Seluruh data utama (full_main)',
   all_agree: 'Konsensus anotator (all_agree)',
 };
-const HEADERS = ['Algoritma', 'Akurasi', 'Presisi', 'Recall', 'F1 (± simpangan)', 'Waktu CV (dtk)'];
+const HEADERS = ['Machine Learning Model', 'Accuracy', 'Precision', 'Recall', 'F1-Score (± std)', 'CV Time (s)'];
 
 export function AlgorithmComparisonTable({ summary }: { summary: MetricsSummary }) {
   return (
@@ -15,7 +15,7 @@ export function AlgorithmComparisonTable({ summary }: { summary: MetricsSummary 
         <div key={scenario} className="overflow-x-auto rounded border border-slate-300 bg-white">
           <table className="w-full min-w-160 border-collapse text-right text-xs tabular-nums">
             <caption className="bg-slate-100 px-3 py-2 text-left font-bold text-slate-800">
-              {SCENARIO_LABELS[scenario] ?? scenario} &bull; {data.dataset_rows.toLocaleString('id-ID')} judul &bull; 5-Fold Stratified CV
+              {SCENARIO_LABELS[scenario] ?? scenario} &bull; {data.dataset_rows.toLocaleString('id-ID')} judul &bull; 5-Fold Out-of-Fold CV
             </caption>
             <thead className="bg-slate-800 text-slate-100">
               <tr>
@@ -40,7 +40,7 @@ export function AlgorithmComparisonTable({ summary }: { summary: MetricsSummary 
                         {isProduction ? (
                           <span className="inline-flex items-center gap-1 rounded border border-amber-400 bg-white px-1.5 py-0.5 text-[10px]">
                             <Star className="h-3 w-3" aria-hidden="true" />
-                            Produksi
+                            Production
                           </span>
                         ) : null}
                       </span>

@@ -53,7 +53,7 @@ export function SimilarityComparison({ result }: SimilarityComparisonProps) {
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-slate-700 uppercase">
               <Scale className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
-              <span>Cosine Similarity Judul–Isi</span>
+              <span>Headline-to-Body Cosine Similarity</span>
             </span>
             {bodyMeta && (
               <span
@@ -71,7 +71,7 @@ export function SimilarityComparison({ result }: SimilarityComparisonProps) {
                   <CountUp to={bodySim} decimals={4} locale="dot" />
                 </span>
                 <span className="font-mono text-xs tabular-nums text-slate-600">
-                  (<CountUp to={bodySim * 100} decimals={1} locale="dot" suffix="%" /> keselarasan TF-IDF)
+                  (<CountUp to={bodySim * 100} decimals={1} locale="dot" suffix="%" /> TF-IDF alignment)
                 </span>
               </div>
               <div className="h-2.5 w-full overflow-hidden rounded-sm bg-slate-100 border border-slate-200">
@@ -96,9 +96,9 @@ export function SimilarityComparison({ result }: SimilarityComparisonProps) {
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-slate-700 uppercase">
               <Database className="h-4 w-4 text-slate-700" aria-hidden="true" />
-              <span>Kemiripan Pola Clickbait</span>
+              <span>Pattern Memory Cosine Similarity</span>
             </span>
-            <span className="font-mono text-[11px] font-medium text-slate-500">Pattern Memory</span>
+            <span className="font-mono text-[11px] font-medium text-slate-500">Pattern Memory (k = 3.313)</span>
           </div>
 
           <div className="mt-3 space-y-2">
@@ -158,14 +158,14 @@ export function SimilarityComparison({ result }: SimilarityComparisonProps) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
         <span className="inline-flex items-center gap-1 font-mono tabular-nums">
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Inferensi ML: {result.inference_time_ms.toFixed(2)} ms</span>
+          <span>ML Inference Latency: {result.inference_time_ms.toFixed(2)} ms</span>
         </span>
         {scrapeTimeMs !== null && (
           <span className="font-mono tabular-nums">
-            Ekstraksi HTML: {scrapeTimeMs.toFixed(2)} ms
+            Scraper Latency (Anti-SSRF): {scrapeTimeMs.toFixed(2)} ms
           </span>
         )}
-        <span className="font-mono tabular-nums">Arsip ID: #{result.id}</span>
+        <span className="font-mono tabular-nums">Record ID: #{result.id}</span>
       </div>
     </div>
   );

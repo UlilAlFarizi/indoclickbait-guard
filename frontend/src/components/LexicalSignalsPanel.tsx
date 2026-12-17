@@ -16,43 +16,43 @@ export function LexicalSignalsPanel({ signals }: LexicalSignalsPanelProps) {
   const items: SignalItem[] = [
     {
       keyName: 'exclamation_count',
-      label: 'Tanda Seru (!)',
+      label: 'Exclamation (!)',
       formattedValue: String(signals.exclamation_count),
       elevated: signals.exclamation_count > 0,
     },
     {
       keyName: 'question_count',
-      label: 'Tanda Tanya (?)',
+      label: 'Question (?)',
       formattedValue: String(signals.question_count),
       elevated: signals.question_count > 0,
     },
     {
       keyName: 'caps_ratio',
-      label: 'Rasio ALL CAPS',
+      label: 'ALL CAPS Ratio',
       formattedValue: `${signals.caps_ratio.toFixed(2)} (${(signals.caps_ratio * 100).toFixed(0)}%)`,
       elevated: signals.caps_ratio >= 0.25,
     },
     {
       keyName: 'char_length',
-      label: 'Panjang Karakter',
+      label: 'Char Length',
       formattedValue: String(signals.char_length),
       elevated: false,
     },
     {
       keyName: 'word_count',
-      label: 'Jumlah Kata',
+      label: 'Word Count',
       formattedValue: String(signals.word_count),
       elevated: false,
     },
     {
       keyName: 'starts_with_number',
-      label: 'Diawali Angka',
+      label: 'Listicle Number',
       formattedValue: signals.starts_with_number === 1 ? '1 (Ya)' : '0 (Tidak)',
       elevated: signals.starts_with_number === 1,
     },
     {
       keyName: 'trigger_score',
-      label: 'Skor Kata Pemicu',
+      label: 'Trigger Words Score',
       formattedValue: String(signals.trigger_score),
       elevated: signals.trigger_score > 0,
     },
@@ -64,11 +64,11 @@ export function LexicalSignalsPanel({ signals }: LexicalSignalsPanelProps) {
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
           <h3 className="text-xs font-bold tracking-wider text-slate-700 uppercase">
-            7 Sinyal Leksikal
+            7 Lexical Features
           </h3>
         </div>
         <span className="font-mono text-[11px] text-slate-500">
-          Ekstraksi Teks Mentah Pra-Stemming
+          Raw Text Extraction &bull; Pre-Stemming (PySastrawi)
         </span>
       </div>
 

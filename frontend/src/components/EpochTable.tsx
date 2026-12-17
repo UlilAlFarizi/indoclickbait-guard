@@ -14,8 +14,15 @@ const millis = (value: number) =>
   value.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const HEADERS = [
-  'Epoch', 'Train Loss', 'Val Loss', 'Train Akurasi', 'Val Akurasi',
-  'Val Presisi', 'Val Recall', 'Val F1', 'Waktu (ms)',
+  'Epoch',
+  'Train Loss',
+  'Val Loss',
+  'Train Accuracy',
+  'Val Accuracy',
+  'Val Precision',
+  'Val Recall',
+  'Val F1-Score',
+  'Latency (ms)',
 ];
 
 export function EpochTable({ history, bestEpoch }: EpochTableProps) {

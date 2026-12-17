@@ -6,6 +6,8 @@ export type ErrorCode =
   | 'BAD_REQUEST'
   | 'UNAUTHORIZED_API_KEY'
   | 'TRAINING_ALREADY_RUNNING'
+  | 'BENCHMARK_ALREADY_RUNNING'
+  | 'TEST_RUN_ALREADY_RUNNING'
   | 'TIER_UPGRADE_REQUIRED'
   | 'NOT_FOUND'
   | 'IDEMPOTENCY_CONFLICT'
@@ -261,6 +263,10 @@ export interface BenchmarkBatchRow {
   mean_ms: number;
   p95_ms: number;
   cost_per_title_ms: number;
+  sequential_mean_ms?: number;
+  throughput_titles_per_sec?: number;
+  vectorization_speedup?: number;
+  within_500ms_target?: boolean;
 }
 
 export interface BenchmarkEndpointRow {
@@ -285,4 +291,63 @@ export interface EvaluationSummaryResponse {
   confusion_matrix_url: string | null;
   benchmark_latency: BenchmarkLatency | null;
   unavailable: Record<string, string>;
+}
+
+export interface BenchmarkComplexity {
+  preprocessing: string;
+  tfidf_transform: string;
+  linear_classifier: string;
+  pattern_memory_cosine: string;
+}
+
+export interface BenchmarkStreamStart {
+  batch_sizes: number[];
+  iterations: number;
+  sla_target_ms: number;
+  complexity: BenchmarkComplexity;
+}
+
+export interface BenchmarkStreamRow {
+  batch_size: number;
+  batch_mean_ms: number;
+  batch_p95_ms: number;
+  sequential_mean_ms: number;
+  cost_per_title_ms: number;
+  throughput_titles_per_sec: number;
+  vectorization_speedup: number;
+  within_sla: boolean;
+}
+
+export interface BenchmarkStreamDone {
+  max_speedup: number;
+  batch_100_mean_ms: number | null;
+  all_within_sla: boolean;
+  total_time_ms: number;
+}
+
+export type TestCaseStatus = 'PASSED' | 'FAILED' | 'SKIPPED';
+
+export interface TestingStreamStart {
+  suite_files: string[];
+  isolated_db: boolean;
+}
+
+export interface TestingStreamCase {
+  index: number;
+  nodeid: string;
+  file: string;
+  category: string;
+  test_name: string;
+  status: TestCaseStatus;
+  progress_pct: number;
+}
+
+export interface TestingStreamDone {
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  pass_rate_pct: number;
+  duration_sec: number;
+  exit_code: number;
 }

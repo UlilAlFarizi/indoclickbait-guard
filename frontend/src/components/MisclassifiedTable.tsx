@@ -1,9 +1,9 @@
 import type { MisclassifiedSample } from '../types/api';
 
-const HEADERS = ['Jenis Galat', 'Judul', 'Label Asli', 'Prediksi', 'Skor (%)', 'Kata Pemicu'];
+const HEADERS = ['Error Type', 'Judul Berita', 'Actual Label', 'Predicted Label', 'Score (%)', 'Trigger Words'];
 const ERROR_LABELS: Record<string, string> = {
-  'False Positive': 'Positif Palsu (FP)',
-  'False Negative': 'Negatif Palsu (FN)',
+  'False Positive': 'False Positive (FP)',
+  'False Negative': 'False Negative (FN)',
 };
 
 export function MisclassifiedTable({ samples }: { samples: MisclassifiedSample[] }) {

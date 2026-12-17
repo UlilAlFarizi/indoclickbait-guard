@@ -3,13 +3,13 @@ import type { ReactNode } from 'react';
 import type { InspectPreprocessingResponse } from '../types/api';
 
 const FEATURE_LABELS: Record<string, string> = {
-  jumlah_seru: 'Jumlah tanda seru (!)',
-  jumlah_tanya: 'Jumlah tanda tanya (?)',
-  rasio_all_caps: 'Rasio kata HURUF KAPITAL',
-  panjang_karakter: 'Panjang karakter',
-  jumlah_kata: 'Jumlah kata',
-  diawali_angka: 'Diawali angka (listicle)',
-  skor_kata_pemicu: 'Skor kata pemicu',
+  jumlah_seru: 'Exclamation Count (!)',
+  jumlah_tanya: 'Question Count (?)',
+  rasio_all_caps: 'ALL CAPS Ratio',
+  panjang_karakter: 'Character Length',
+  jumlah_kata: 'Word Count',
+  diawali_angka: 'Listicle Leading Number',
+  skor_kata_pemicu: 'Trigger Words Score',
 };
 
 const nf = (value: number) =>
@@ -44,19 +44,19 @@ function Arrow() {
 export function PreprocessingStages({ result }: { result: InspectPreprocessingResponse }) {
   const summary = result.hybrid_summary;
   const summaryRows: [string, number][] = [
-    ['Fitur leksikal', summary.lexical_dim],
-    ['Token bersih', summary.token_count],
-    ['N-gram Word 1-2 (unik)', summary.word_ngram_unique],
-    ['N-gram Char 3-5 (unik)', summary.char_ngram_unique],
-    ['Perkiraan fitur non-nol', summary.estimated_nonzero_features],
+    ['Lexical Features', summary.lexical_dim],
+    ['Clean Tokens', summary.token_count],
+    ['TF-IDF Word N-Gram (1-2)', summary.word_ngram_unique],
+    ['TF-IDF Char N-Gram (3-5)', summary.char_ngram_unique],
+    ['Non-Zero Features', summary.estimated_nonzero_features],
   ];
   return (
-    <ol className="space-y-2" aria-label="Tahapan transformasi teks">
-      <Step number={1} icon={<FileText className="h-4 w-4" />} title="Teks Mentah" hint="Judul apa adanya, sebelum case folding.">
+    <ol className="space-y-2" aria-label="Tahapan NLP Preprocessing">
+      <Step number={1} icon={<FileText className="h-4 w-4" />} title="Raw Headline (Pre-Preprocessing)" hint="Judul asli apa adanya sebelum case folding agar kapitalisasi dan tanda baca tidak hilang.">
         <p className="font-serif text-base text-slate-900">{result.raw_title}</p>
       </Step>
       <Arrow />
-      <Step number={2} icon={<Layers className="h-4 w-4" />} title="7 Fitur Leksikal" hint="Diekstraksi dari teks mentah sebelum huruf diseragamkan.">
+      <Step number={2} icon={<Layers className="h-4 w-4" />} title="7 Lexical Features" hint="Diekstraksi langsung dari teks mentah sebelum huruf diseragamkan.">
         <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
           {Object.entries(result.lexical_features).map(([key, value]) => (
             <div key={key} className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5">
@@ -67,13 +67,13 @@ export function PreprocessingStages({ result }: { result: InspectPreprocessingRe
         </dl>
       </Step>
       <Arrow />
-      <Step number={3} icon={<Sparkles className="h-4 w-4" />} title="Teks Bersih & Stem" hint="Huruf kecil, tanda baca dibuang, stopword dibuang (kata penunjuk dipertahankan), lalu stemming PySastrawi.">
+      <Step number={3} icon={<Sparkles className="h-4 w-4" />} title="Case Folding, Stopword Filter & Stemming (PySastrawi)" hint="Huruf kecil, pembersihan noise, custom stopword (kata penunjuk dipertahankan), lalu Stemming (PySastrawi).">
         <p className="rounded bg-slate-900 px-3 py-2 text-sm break-words text-slate-100">
           {result.cleaned_stemmed_text || '(kosong)'}
         </p>
       </Step>
       <Arrow />
-      <Step number={4} icon={<ListChecks className="h-4 w-4" />} title="Kata Pemicu" hint="Frasa pemicu rasa penasaran yang terdeteksi pada teks mentah.">
+      <Step number={4} icon={<ListChecks className="h-4 w-4" />} title="Trigger Words (Explainable Highlight)" hint="Frasa pemicu rasa penasaran yang terdeteksi untuk penyorotan Explainable Highlight.">
         {result.trigger_words.length > 0 ? (
           <ul className="flex flex-wrap gap-2">
             {result.trigger_words.map((word) => (
@@ -83,11 +83,11 @@ export function PreprocessingStages({ result }: { result: InspectPreprocessingRe
             ))}
           </ul>
         ) : (
-          <p className="text-xs text-slate-600">Tidak ada kata pemicu yang terdeteksi.</p>
+          <p className="text-xs text-slate-600">Tidak ada Trigger Words yang terdeteksi.</p>
         )}
       </Step>
       <Arrow />
-      <Step number={5} icon={<Hash className="h-4 w-4" />} title="Ringkasan Fitur Hibrida" hint="Gabungan leksikal + TF-IDF Word 1-2 + TF-IDF Char 3-5. Angka non-nol adalah batas atas sebelum penyaringan min_df.">
+      <Step number={5} icon={<Hash className="h-4 w-4" />} title="Hybrid Feature Vector (Lexical + TF-IDF N-Gram)" hint="Gabungan Lexical Features + TF-IDF Word N-Gram (1-2) + Char N-Gram (3-5) sebelum penyaringan min_df.">
         <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
           {summaryRows.map(([label, value]) => (
             <div key={label} className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5">

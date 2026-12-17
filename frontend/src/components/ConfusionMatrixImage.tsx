@@ -1,4 +1,4 @@
-import { AlertCircle, ImageOff, LoaderCircle } from 'lucide-react';
+import { AlertCircle, Grid2x2, LoaderCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { fetchConfusionMatrixBlob } from '../lib/api';
 
@@ -50,8 +50,8 @@ export function ConfusionMatrixImage() {
         onError={() => setError('Gambar Confusion Matrix tidak dapat ditampilkan.')}
       />
       <figcaption className="mt-2 inline-flex items-center gap-1.5 text-xs text-slate-600">
-        <ImageOff className="h-3.5 w-3.5" aria-hidden="true" />
-        Gambar statis dari ml/artifacts/bab4_confusion_matrix.svg
+        <Grid2x2 className="h-3.5 w-3.5" aria-hidden="true" />
+        Confusion Matrix statis dari ml/artifacts/bab4_confusion_matrix.svg
       </figcaption>
     </figure>
   );

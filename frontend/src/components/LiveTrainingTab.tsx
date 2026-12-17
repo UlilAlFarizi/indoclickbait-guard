@@ -11,9 +11,9 @@ const LOSS_SERIES: EpochSeries[] = [
   { key: 'val_loss', label: 'Val Loss', color: '#B45309', dash: '6 3' },
 ];
 const SCORE_SERIES: EpochSeries[] = [
-  { key: 'train_accuracy', label: 'Train Akurasi', color: '#1E3A8A' },
-  { key: 'val_accuracy', label: 'Val Akurasi', color: '#047857', dash: '6 3' },
-  { key: 'val_f1', label: 'Val F1', color: '#B45309', dash: '2 3' },
+  { key: 'train_accuracy', label: 'Train Accuracy', color: '#1E3A8A' },
+  { key: 'val_accuracy', label: 'Val Accuracy', color: '#047857', dash: '6 3' },
+  { key: 'val_f1', label: 'Val F1-Score', color: '#B45309', dash: '2 3' },
 ];
 
 const clampEpochs = (value: number) => Math.min(50, Math.max(5, Math.round(value) || 25));
@@ -48,9 +48,9 @@ export function LiveTrainingTab() {
 
       {live.info ? (
         <p className="text-xs text-slate-600">
-          Data latih {live.info.train_rows.toLocaleString('id-ID')} judul &bull; validasi{' '}
-          {live.info.val_rows.toLocaleString('id-ID')} judul &bull; {live.info.num_features.toLocaleString('id-ID')} fitur
-          hibrida &bull; batch {live.info.batch_size}. Simulasi hanya di memori dan tidak menimpa model maupun laporan tersimpan.
+          Train set {live.info.train_rows.toLocaleString('id-ID')} judul &bull; Validation set{' '}
+          {live.info.val_rows.toLocaleString('id-ID')} judul &bull; {live.info.num_features.toLocaleString('id-ID')} Hybrid
+          Features &bull; Mini-batch {live.info.batch_size} &bull; SSE Streaming di memori tanpa menimpa model produksi.
         </p>
       ) : null}
 
@@ -67,25 +67,25 @@ export function LiveTrainingTab() {
             row={best}
             total={live.totalEpochs}
             live={isLive}
-            caption={isLive ? 'Kriteria pemilihan: Val F1 tertinggi sejauh ini' : 'Sumber: reports/epoch_training_history.json'}
+            caption={isLive ? 'Kriteria pemilihan: Val F1-Score tertinggi sejauh ini' : 'Sumber: reports/epoch_training_history.json'}
           />
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <EpochLineChart
-              title="Kurva Loss"
+              title="Train Loss vs Val Loss (Log-Loss)"
               history={live.history}
               series={LOSS_SERIES}
               bestEpoch={live.bestEpoch}
               domainMaxEpoch={domainMax}
-              yLabel="Log Loss"
+              yLabel="Log-Loss"
               formatTick={(v) => v.toFixed(2).replace('.', ',')}
             />
             <EpochLineChart
-              title="Kurva Akurasi & F1"
+              title="Accuracy & F1-Score per Epoch"
               history={live.history}
               series={SCORE_SERIES}
               bestEpoch={live.bestEpoch}
               domainMaxEpoch={domainMax}
-              yLabel="Skor"
+              yLabel="Score"
               formatTick={(v) => `${(v * 100).toFixed(0)}%`}
             />
           </div>
