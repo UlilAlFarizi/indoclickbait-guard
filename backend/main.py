@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.auth import (
@@ -28,14 +28,22 @@ from backend.database import (
     save_feedback,
     utc_now_iso,
 )
+from backend.evaluation import (
+    build_evaluation_summary,
+    confusion_matrix_svg_path,
+    inspect_preprocessing,
+)
 from backend.schemas import (
     BatchPredictionItem,
     BatchSummary,
     ErrorCode,
+    EvaluationSummaryResponse,
     FeedbackRequest,
     FeedbackResponse,
     HealthResponse,
     HistoryResponse,
+    InspectPreprocessingRequest,
+    InspectPreprocessingResponse,
     PredictBatchRequest,
     PredictBatchResponse,
     PredictionLabel,
@@ -48,6 +56,11 @@ from backend.schemas import (
     TrainingEpochsResponse,
 )
 from backend.scraper import ScraperError, scrape_article
+from backend.training_stream import (
+    DatasetMissingError,
+    TrainingBusyError,
+    open_training_stream,
+)
 from ml.predictor import predict_batch, predict_title
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -485,6 +498,59 @@ def get_training_epochs() -> TrainingEpochsResponse:
             "SERVICE_UNAVAILABLE",
             "Berkas riwayat pelatihan per epoch tidak dapat dibaca atau formatnya tidak valid.",
         ) from exc
+
+
+@app.get("/api/v1/training-epochs/stream")
+def get_training_epochs_stream(
+    epochs: int = Query(25, ge=5, le=50),
+    batch_size: int = Query(128, ge=16, le=1024),
+) -> StreamingResponse:
+    try:
+        stream = open_training_stream(epochs, batch_size)
+    except DatasetMissingError as exc:
+        raise AppError(
+            503,
+            "SERVICE_UNAVAILABLE",
+            "Dataset pelatihan data/processed/clickid_ready.csv belum tersedia.",
+        ) from exc
+    except TrainingBusyError as exc:
+        raise AppError(
+            409,
+            "TRAINING_ALREADY_RUNNING",
+            "Simulasi pelatihan lain sedang berjalan. Tunggu hingga selesai atau hentikan terlebih dahulu.",
+        ) from exc
+    return StreamingResponse(
+        stream,
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/v1/inspect-preprocessing", response_model=InspectPreprocessingResponse)
+def post_inspect_preprocessing(payload: InspectPreprocessingRequest) -> InspectPreprocessingResponse:
+    return inspect_preprocessing(payload.title)
+
+
+@app.get("/api/v1/evaluation-summary", response_model=EvaluationSummaryResponse)
+def get_evaluation_summary() -> EvaluationSummaryResponse:
+    return build_evaluation_summary()
+
+
+@app.get("/api/v1/evaluation-confusion-matrix")
+def get_evaluation_confusion_matrix() -> Response:
+    path = confusion_matrix_svg_path()
+    try:
+        content = path.read_bytes()
+    except OSError as exc:
+        raise AppError(404, "NOT_FOUND", "Gambar Confusion Matrix belum tersedia.") from exc
+    return Response(
+        content=content,
+        media_type="image/svg+xml",
+        headers={
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @app.post("/api/v1/feedback", response_model=FeedbackResponse, status_code=201)

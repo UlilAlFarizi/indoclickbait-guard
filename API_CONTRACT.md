@@ -29,6 +29,10 @@ Dokumen ini merupakan **acuan tunggal (*Single Source of Truth*)** yang mengunci
 | `POST` | `/api/v1/feedback` | Simpan umpan balik / koreksi label pengguna ke SQLite (mendukung `Idempotency-Key`) | `201 Created` |
 | `GET` | `/api/v1/history` | Ambil daftar riwayat analisis dari SQLite dengan paginasi & filter | `200 OK` |
 | `GET` | `/api/v1/training-epochs` | *(Tambahan backward-compatible)* Baca riwayat pelatihan & pengujian per Epoch dari `reports/epoch_training_history.json` | `200 OK` |
+| `GET` | `/api/v1/training-epochs/stream` | *(Tambahan)* Simulasi pelatihan per Epoch real time via SSE (`text/event-stream`), hanya di memori | `200 OK` |
+| `POST` | `/api/v1/inspect-preprocessing` | *(Tambahan)* Tahapan preprocessing nyata untuk satu judul | `200 OK` |
+| `GET` | `/api/v1/evaluation-summary` | *(Tambahan)* Ringkasan artefak evaluasi pemodelan (baca-saja) | `200 OK` |
+| `GET` | `/api/v1/evaluation-confusion-matrix` | *(Tambahan)* Gambar Confusion Matrix `image/svg+xml` | `200 OK` |
 
 ---
 
@@ -62,6 +66,7 @@ Seluruh respons non-`2xx` (termasuk override atas `HTTPException` dan `RequestVa
 | `400 Bad Request` | `BAD_REQUEST` | Payload JSON rusak atau header wajib tidak dapat diparse |
 | `404 Not Found` | `NOT_FOUND` | Endpoint atau `analysis_id` yang dirujuk pada `/feedback` tidak ditemukan |
 | `409 Conflict` | `IDEMPOTENCY_CONFLICT` | Request dengan `Idempotency-Key` yang sama masih berstatus *in-flight* |
+| `409 Conflict` | `TRAINING_ALREADY_RUNNING` | Simulasi pelatihan `/training-epochs/stream` lain masih berjalan |
 | `422 Unprocessable Entity` | `VALIDATION_ERROR` | Field tidak lolos validasi skema/batas panjang/rentang nilai |
 | `422 Unprocessable Entity` | `UNSUPPORTED_URL` | Skema URL bukan `http`/`https` atau mengarah ke host lokal/IP privat (proteksi SSRF) |
 | `422 Unprocessable Entity` | `EXTRACTION_FAILED` | Halaman web berhasil diunduh tetapi judul berita yang valid gagal diekstrak |
@@ -372,6 +377,36 @@ Endpoint baca-saja untuk pemantauan proses pelatihan per Epoch (masukan dosen). 
 
 ---
 
+### 3.8 `GET /api/v1/training-epochs/stream` (Tambahan Backward-Compatible)
+
+Simulasi pelatihan `SGDClassifier(loss="log_loss")` (`partial_fit`) pada `data/processed/clickid_ready.csv`, disiarkan sebagai Server-Sent Events. Seluruh proses berjalan **di memori**: tidak menulis `*.joblib` maupun `reports/epoch_training_history.json`.
+
+- **Query**: `epochs` (`integer`, default `25`, rentang `5..50`) dan `batch_size` (`integer`, default `128`, rentang `16..1024`).
+- **Header respons**: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
+- **Urutan event**: `event: start` (`total_epochs`, `batch_size`, `train_rows`, `val_rows`, `num_features`), lalu satu `data: {...}` per Epoch selesai (field `EpochMetrics`), ditutup `event: done` (`total_epochs`, `best_epoch`, `best_epoch_metric`, `total_time_ms`). Kegagalan di tengah aliran dikirim sebagai `event: error` (`code`, `message`).
+- **Kunci**: hanya satu simulasi pada satu waktu. Simulasi kedua ditolak `409 TRAINING_ALREADY_RUNNING`; kunci dilepas saat selesai maupun saat klien memutus koneksi. Dataset belum ada -> `503 SERVICE_UNAVAILABLE`. Klien wajib memakai `fetch` + `ReadableStream` agar `X-API-Key` dapat dikirim.
+
+---
+
+### 3.9 `POST /api/v1/inspect-preprocessing` (Tambahan Backward-Compatible)
+
+- **Request**: `{ "title": "..." }` (`3..500` karakter setelah `strip()`).
+- **Response `200 OK`**: `raw_title`; `lexical_features` (objek 7 fitur dari teks mentah: `jumlah_seru`, `jumlah_tanya`, `rasio_all_caps`, `panjang_karakter`, `jumlah_kata`, `diawali_angka`, `skor_kata_pemicu`); `cleaned_stemmed_text` (kata penunjuk dipertahankan, stem PySastrawi); `trigger_words`; `hybrid_summary` (`lexical_dim`, `token_count`, `word_ngram_total`, `word_ngram_unique`, `char_ngram_total`, `char_ngram_unique`, `estimated_nonzero_features` = batas atas sebelum penyaringan `min_df`).
+
+---
+
+### 3.10 `GET /api/v1/evaluation-summary` (Tambahan Backward-Compatible)
+
+Membaca artefak yang sudah ada tanpa menulis apa pun. Berkas belum ada/rusak **tidak** menyebabkan 500: nilainya `null` dan alasannya dicatat di `unavailable`.
+
+- **Response `200 OK`**: `metrics_summary`, `evaluation_report`, `temporal_2026` (objek JSON apa adanya atau `null`); `misclassified_samples` (maks. 5 *False Positive* + 5 *False Negative*, field `error_type`, `rank`, `fold`, `title`, `actual_label`, `predicted_label`, `clickbait_score_pct`, `trigger_words[]`, atau `null`); `confusion_matrix_url` (`"/api/v1/evaluation-confusion-matrix"` atau `null`); `benchmark_latency` (tanpa blok `environment`, atau `null`); `unavailable` (peta kunci -> pesan Bahasa Indonesia).
+
+### 3.11 `GET /api/v1/evaluation-confusion-matrix` (Tambahan Backward-Compatible)
+
+Mengembalikan `ml/artifacts/bab4_confusion_matrix.svg` sebagai `image/svg+xml` dengan `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` dan `X-Content-Type-Options: nosniff`. `404 NOT_FOUND` bila berkas belum ada. Frontend wajib menampilkannya lewat tag `<img>` (blob URL), bukan injeksi HTML.
+
+---
+
 ## 4. Kontrak Tipe TypeScript (Acuan Frontend)
 
 Frontend `frontend/src/` wajib menyelaraskan definisi tipe klien HTTP dengan kontrak berikut tanpa mengubah nama properti:
@@ -382,6 +417,7 @@ export type RiskCategory = 'Informatif' | 'Clickbait Ringan' | 'Clickbait Tinggi
 export type SourceType = 'direct' | 'url' | 'batch';
 
 export type ErrorCode =
+  | 'TRAINING_ALREADY_RUNNING'
   | 'BAD_REQUEST'
   | 'NOT_FOUND'
   | 'IDEMPOTENCY_CONFLICT'
@@ -535,5 +571,57 @@ export interface TrainingEpochsResponse {
   best_epoch: number;
   best_epoch_metric: string;
   history: EpochMetrics[];
+}
+
+export interface TrainingStreamStart {
+  total_epochs: number;
+  batch_size: number;
+  train_rows: number;
+  val_rows: number;
+  num_features: number;
+}
+
+export interface TrainingStreamDone {
+  total_epochs: number;
+  best_epoch: number | null;
+  best_epoch_metric: string;
+  total_time_ms: number;
+}
+
+export interface InspectPreprocessingResponse {
+  raw_title: string;
+  lexical_features: Record<string, number>;
+  cleaned_stemmed_text: string;
+  trigger_words: string[];
+  hybrid_summary: {
+    lexical_dim: number;
+    token_count: number;
+    word_ngram_total: number;
+    word_ngram_unique: number;
+    char_ngram_total: number;
+    char_ngram_unique: number;
+    estimated_nonzero_features: number;
+  };
+}
+
+export interface MisclassifiedSample {
+  error_type: string;
+  rank: number;
+  fold: number;
+  title: string;
+  actual_label: string;
+  predicted_label: string;
+  clickbait_score_pct: number;
+  trigger_words: string[];
+}
+
+export interface EvaluationSummaryResponse {
+  metrics_summary: Record<string, unknown> | null;
+  evaluation_report: Record<string, unknown> | null;
+  temporal_2026: Record<string, unknown> | null;
+  misclassified_samples: MisclassifiedSample[] | null;
+  confusion_matrix_url: string | null;
+  benchmark_latency: Record<string, unknown> | null;
+  unavailable: Record<string, string>;
 }
 ```

@@ -920,3 +920,242 @@ def test_training_epochs_returns_503_when_history_corrupt(
     resp = client.get("/api/v1/training-epochs")
     assert resp.status_code == 503
     assert resp.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+
+
+def test_inspect_preprocessing_returns_real_stages(client: TestClient):
+    title = "Ternyata Ini Rahasia Timnas Menang Telak, Nomor 3 Bikin Kaget!"
+    resp = client.post("/api/v1/inspect-preprocessing", json={"title": f"  {title}  "})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["raw_title"] == title
+    assert list(body["lexical_features"].keys()) == [
+        "jumlah_seru", "jumlah_tanya", "rasio_all_caps", "panjang_karakter",
+        "jumlah_kata", "diawali_angka", "skor_kata_pemicu",
+    ]
+    assert body["lexical_features"]["jumlah_seru"] == 1.0
+    assert body["lexical_features"]["skor_kata_pemicu"] == float(len(body["trigger_words"]))
+    assert "ternyata" in body["trigger_words"]
+    tokens = body["cleaned_stemmed_text"].split()
+    assert "ini" in tokens  # kata penunjuk tidak dibuang sebagai stopword
+    assert "nyata" in tokens  # hasil stemming PySastrawi atas "ternyata"
+    summary = body["hybrid_summary"]
+    assert summary["lexical_dim"] == 7
+    assert summary["token_count"] == len(tokens)
+    assert summary["word_ngram_unique"] >= summary["token_count"] > 0
+    assert summary["char_ngram_unique"] > 0
+    assert summary["estimated_nonzero_features"] == (
+        7 + summary["word_ngram_unique"] + summary["char_ngram_unique"]
+    )
+
+
+def test_inspect_preprocessing_rejects_short_or_missing_title(client: TestClient):
+    short = client.post("/api/v1/inspect-preprocessing", json={"title": " ab "})
+    assert short.status_code == 422
+    assert short.json()["error"]["code"] == "VALIDATION_ERROR"
+    missing = client.post("/api/v1/inspect-preprocessing", json={})
+    assert missing.status_code == 422
+    assert missing.json()["error"]["details"][0]["field"] == "title"
+
+
+def _write_evaluation_artifacts(artifacts_dir: Path, reports_dir: Path) -> None:
+    import json
+
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    (artifacts_dir / "metrics_summary.json").write_text(
+        json.dumps({"best_model": "Logistic Regression", "production_scenario": "all_agree"}),
+        encoding="utf-8",
+    )
+    (artifacts_dir / "bab4_evaluation_report.json").write_text(
+        json.dumps({"oof_metrics": {"accuracy": 0.9173}}), encoding="utf-8"
+    )
+    (artifacts_dir / "bab4_temporal_2026_report.json").write_text(
+        json.dumps({"total_samples": 50, "metrics": {"accuracy": 0.84}}), encoding="utf-8"
+    )
+    header = "error_type,rank,fold,title,actual_label,predicted_label,clickbait_score_pct,trigger_words\n"
+    rows = [
+        f'False Positive,{n},1,"Judul positif palsu {n}",non-clickbait,clickbait,9{n}.10,"ternyata, begini"\n'
+        for n in range(1, 8)
+    ] + [
+        f'False Negative,{n},2,"Judul negatif palsu {n}",clickbait,non-clickbait,1{n}.20,\n'
+        for n in range(1, 8)
+    ]
+    (artifacts_dir / "bab4_misclassified_samples.csv").write_text(header + "".join(rows), encoding="utf-8")
+    (artifacts_dir / "bab4_confusion_matrix.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>',
+        encoding="utf-8",
+    )
+    (reports_dir / "benchmark_latency.json").write_text(
+        json.dumps({"sla_target_ms": 500.0, "environment": {"processor": "rahasia"}, "predict_batch_scalability": []}),
+        encoding="utf-8",
+    )
+
+
+def _point_evaluation_paths(monkeypatch: pytest.MonkeyPatch, artifacts_dir: Path, reports_dir: Path) -> None:
+    import backend.evaluation as evaluation
+
+    monkeypatch.setattr(evaluation, "ARTIFACTS_DIR", artifacts_dir)
+    monkeypatch.setattr(evaluation, "REPORTS_DIR", reports_dir)
+
+
+def test_evaluation_summary_reads_existing_artifacts(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _write_evaluation_artifacts(tmp_path / "artifacts", tmp_path / "reports")
+    _point_evaluation_paths(monkeypatch, tmp_path / "artifacts", tmp_path / "reports")
+
+    resp = client.get("/api/v1/evaluation-summary")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["unavailable"] == {}
+    assert body["metrics_summary"]["best_model"] == "Logistic Regression"
+    assert body["evaluation_report"]["oof_metrics"]["accuracy"] == 0.9173
+    assert body["temporal_2026"]["total_samples"] == 50
+    assert body["confusion_matrix_url"] == "/api/v1/evaluation-confusion-matrix"
+    samples = body["misclassified_samples"]
+    assert 5 <= len(samples) <= 10
+    assert {row["error_type"] for row in samples} == {"False Positive", "False Negative"}
+    assert samples[0]["trigger_words"] == ["ternyata", "begini"]
+    assert samples[0]["clickbait_score_pct"] == 91.1
+    assert body["benchmark_latency"]["sla_target_ms"] == 500.0
+    assert "environment" not in body["benchmark_latency"]
+
+    svg = client.get("/api/v1/evaluation-confusion-matrix")
+    assert svg.status_code == 200
+    assert svg.headers["content-type"].startswith("image/svg+xml")
+    assert "default-src 'none'" in svg.headers["content-security-policy"]
+    assert svg.headers["x-content-type-options"] == "nosniff"
+    assert svg.text.startswith("<svg")
+
+
+def test_evaluation_summary_handles_missing_and_corrupt_files(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    artifacts_dir, reports_dir = tmp_path / "artifacts", tmp_path / "reports"
+    artifacts_dir.mkdir()
+    (artifacts_dir / "metrics_summary.json").write_text("{bukan json", encoding="utf-8")
+    _point_evaluation_paths(monkeypatch, artifacts_dir, reports_dir)
+
+    resp = client.get("/api/v1/evaluation-summary")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["metrics_summary"] is None
+    assert body["evaluation_report"] is None
+    assert body["temporal_2026"] is None
+    assert body["misclassified_samples"] is None
+    assert body["confusion_matrix_url"] is None
+    assert body["benchmark_latency"] is None
+    assert set(body["unavailable"]) == {
+        "metrics_summary", "evaluation_report", "temporal_2026",
+        "misclassified_samples", "confusion_matrix", "benchmark_latency",
+    }
+    assert "tidak dapat dibaca" in body["unavailable"]["metrics_summary"]
+    assert "belum tersedia" in body["unavailable"]["benchmark_latency"]
+
+    svg = client.get("/api/v1/evaluation-confusion-matrix")
+    assert svg.status_code == 404
+    assert svg.json()["error"]["code"] == "NOT_FOUND"
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["epochs=4", "epochs=51", "epochs=abc", "batch_size=0", "batch_size=5000"],
+)
+def test_training_stream_validates_query_boundaries(client: TestClient, query: str):
+    resp = client.get(f"/api/v1/training-epochs/stream?{query}")
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+@pytest.fixture()
+def tiny_training_split(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import numpy as np
+    from scipy import sparse
+
+    import backend.training_stream as training_stream
+
+    rng = np.random.RandomState(0)
+    labels = rng.randint(0, 2, size=120)
+    features = sparse.csr_matrix(rng.rand(120, 8) + labels[:, None] * 0.5)
+    split = (features[:90], features[90:], labels[:90], labels[90:])
+    dataset = tmp_path / "clickid_ready.csv"
+    dataset.write_text("title\n", encoding="utf-8")
+    monkeypatch.setattr(training_stream, "DATASET_PATH", dataset)
+    monkeypatch.setattr(training_stream, "_load_split", lambda: split)
+    return training_stream
+
+
+def _parse_sse(raw: str) -> list[tuple[str, dict]]:
+    import json
+
+    events = []
+    for block in raw.split("\n\n"):
+        lines = [ln for ln in block.splitlines() if not ln.startswith(":")]
+        if not lines:
+            continue
+        name = "message"
+        payload = None
+        for line in lines:
+            if line.startswith("event: "):
+                name = line.removeprefix("event: ")
+            elif line.startswith("data: "):
+                payload = json.loads(line.removeprefix("data: "))
+        events.append((name, payload))
+    return events
+
+
+def test_training_stream_emits_one_event_per_epoch_then_done(client: TestClient, tiny_training_split):
+    resp = client.get("/api/v1/training-epochs/stream?epochs=5&batch_size=32")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    assert resp.headers["cache-control"] == "no-cache"
+    assert resp.headers["x-accel-buffering"] == "no"
+
+    events = _parse_sse(resp.text)
+    names = [name for name, _ in events]
+    assert names[0] == "start" and names[-1] == "done"
+    epoch_events = [data for name, data in events if name == "message"]
+    assert [row["epoch"] for row in epoch_events] == [1, 2, 3, 4, 5]
+    assert set(epoch_events[0]) == {
+        "epoch", "train_loss", "val_loss", "train_accuracy", "val_accuracy",
+        "val_precision", "val_recall", "val_f1", "epoch_time_ms",
+    }
+    assert events[0][1]["total_epochs"] == 5
+    assert events[0][1]["batch_size"] == 32
+    done = events[-1][1]
+    assert done["total_epochs"] == 5
+    assert 1 <= done["best_epoch"] <= 5
+    assert tiny_training_split.TRAINING_LOCK.acquire(blocking=False)
+    tiny_training_split.TRAINING_LOCK.release()
+
+
+def test_training_stream_returns_409_when_lock_is_held(client: TestClient, tiny_training_split):
+    assert tiny_training_split.TRAINING_LOCK.acquire(blocking=False)
+    try:
+        resp = client.get("/api/v1/training-epochs/stream?epochs=5")
+    finally:
+        tiny_training_split.TRAINING_LOCK.release()
+    assert resp.status_code == 409
+    err = resp.json()["error"]
+    assert err["code"] == "TRAINING_ALREADY_RUNNING"
+    assert "simulasi" in err["message"].lower()
+
+
+def test_training_stream_releases_lock_when_client_disconnects(tiny_training_split):
+    stream = tiny_training_split.open_training_stream(epochs=5, batch_size=32)
+    assert tiny_training_split.TRAINING_LOCK.locked()
+    next(stream)
+    stream.close()
+    assert not tiny_training_split.TRAINING_LOCK.locked()
+
+
+def test_training_stream_returns_503_when_dataset_missing(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import backend.training_stream as training_stream
+
+    monkeypatch.setattr(training_stream, "DATASET_PATH", tmp_path / "tidak_ada.csv")
+    resp = client.get("/api/v1/training-epochs/stream?epochs=5")
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    assert not training_stream.TRAINING_LOCK.locked()

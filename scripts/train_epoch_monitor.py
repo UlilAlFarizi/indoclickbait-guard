@@ -48,18 +48,30 @@ CSV_FIELDS = [
 ]
 
 
-def run_epochs(x_train, y_train, x_val, y_val) -> list[dict]:
+def prepare_split():
+    """Muat dataset, bagi stratified 80/20, lalu ekstrak fitur hibrida (fit hanya pada data latih)."""
+    titles, labels = load_clean_titles_labels(MAIN_DATA_PATH)
+    t_train, t_val, y_train, y_val = train_test_split(
+        titles, labels, test_size=VAL_RATIO, stratify=labels, random_state=RANDOM_STATE
+    )
+    features = build_feature_union()
+    x_train = features.fit_transform(t_train).tocsr()
+    x_val = features.transform(t_val).tocsr()
+    return x_train, x_val, y_train, y_val
+
+
+def iter_epochs(x_train, y_train, x_val, y_val, num_epochs: int = NUM_EPOCHS, batch_size: int = BATCH_SIZE):
+    """Generator: latih SGDClassifier per epoch dan `yield` metrik tiap epoch selesai."""
     clf = SGDClassifier(loss="log_loss", alpha=ALPHA, random_state=RANDOM_STATE)
     classes = np.array([0, 1])
     rng = np.random.RandomState(RANDOM_STATE)
     n_train = x_train.shape[0]
-    history: list[dict] = []
 
-    for epoch in range(1, NUM_EPOCHS + 1):
+    for epoch in range(1, num_epochs + 1):
         start = time.perf_counter()
         order = rng.permutation(n_train)
-        for begin in range(0, n_train, BATCH_SIZE):
-            idx = order[begin:begin + BATCH_SIZE]
+        for begin in range(0, n_train, batch_size):
+            idx = order[begin:begin + batch_size]
             clf.partial_fit(x_train[idx], y_train[idx], classes=classes)
         elapsed_ms = (time.perf_counter() - start) * 1000
 
@@ -69,7 +81,7 @@ def run_epochs(x_train, y_train, x_val, y_val) -> list[dict]:
         precision, recall, f1, _ = precision_recall_fscore_support(
             y_val, val_pred, average="binary", zero_division=0
         )
-        history.append({
+        yield {
             "epoch": epoch,
             "train_loss": float(log_loss(y_train, train_proba, labels=classes)),
             "val_loss": float(log_loss(y_val, val_proba, labels=classes)),
@@ -79,8 +91,11 @@ def run_epochs(x_train, y_train, x_val, y_val) -> list[dict]:
             "val_recall": float(recall),
             "val_f1": float(f1),
             "epoch_time_ms": round(elapsed_ms, 2),
-        })
-    return history
+        }
+
+
+def run_epochs(x_train, y_train, x_val, y_val) -> list[dict]:
+    return list(iter_epochs(x_train, y_train, x_val, y_val))
 
 
 def print_table(history: list[dict]) -> None:

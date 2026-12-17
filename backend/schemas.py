@@ -9,6 +9,7 @@ SourceType = Literal["direct", "url", "batch"]
 ErrorCode = Literal[
     "BAD_REQUEST",
     "UNAUTHORIZED_API_KEY",
+    "TRAINING_ALREADY_RUNNING",
     "TIER_UPGRADE_REQUIRED",
     "NOT_FOUND",
     "IDEMPOTENCY_CONFLICT",
@@ -298,3 +299,51 @@ class TrainingEpochsResponse(BaseModel):
     best_epoch: int
     best_epoch_metric: str
     history: list[EpochMetrics]
+
+
+class InspectPreprocessingRequest(BaseModel):
+    title: str
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def validate_title(cls, value: Any) -> str:
+        return _validate_clean_title(value)
+
+
+class HybridFeatureSummary(BaseModel):
+    lexical_dim: int
+    token_count: int
+    word_ngram_total: int
+    word_ngram_unique: int
+    char_ngram_total: int
+    char_ngram_unique: int
+    estimated_nonzero_features: int
+
+
+class InspectPreprocessingResponse(BaseModel):
+    raw_title: str
+    lexical_features: dict[str, float]
+    cleaned_stemmed_text: str
+    trigger_words: list[str]
+    hybrid_summary: HybridFeatureSummary
+
+
+class MisclassifiedSample(BaseModel):
+    error_type: str
+    rank: int
+    fold: int
+    title: str
+    actual_label: str
+    predicted_label: str
+    clickbait_score_pct: float
+    trigger_words: list[str]
+
+
+class EvaluationSummaryResponse(BaseModel):
+    metrics_summary: dict[str, Any] | None
+    evaluation_report: dict[str, Any] | None
+    temporal_2026: dict[str, Any] | None
+    misclassified_samples: list[MisclassifiedSample] | None
+    confusion_matrix_url: str | None
+    benchmark_latency: dict[str, Any] | None
+    unavailable: dict[str, str]
