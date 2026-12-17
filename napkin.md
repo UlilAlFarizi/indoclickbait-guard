@@ -24,6 +24,7 @@
 - [2026-12-16] `git add`/`git commit` di sandbox gagal `Unable to create .git/index.lock: Permission denied` -> Lakukan sebaliknya: jalankan hanya langkah `git add` dan `git commit` dengan izin di luar sandbox, sisanya (pytest, build, skrip) tetap di sandbox.
 - [2026-12-16] Skrip pelatihan memakai `matplotlib` padahal tidak ada di `requirements.txt` -> Lakukan sebaliknya: impor `matplotlib` secara opsional (`try/except ImportError`) dan tetap simpan JSON & CSV; jangan menambah dependensi tanpa izin.
 - [2026-12-17] `StreamingResponse` Starlette tidak segera memanggil `.close()` pada generator sinkron ketika klien SSE memutus koneksi di tengah aliran sehingga `threading.Lock` di `finally` tertahan -> Lakukan sebaliknya: tutup generator secara eksplisit via `anyio.to_thread.run_sync` di dalam `finally` ber-`CancelScope(shield=True)` pada subclass `StreamingResponse`.
+- [2026-12-18] Menyiarkan `event: start` pada SSE runner subproses sebelum `subprocess.Popen` dibuat membuat pembatalan koneksi awal melewatkan terminasi proses anak -> Lakukan sebaliknya: buat dan daftarkan objek `Popen` terlebih dahulu sebelum `yield` `event: start`, serta jalankan pytest anak dengan `PYTHONUNBUFFERED=1`, `REQUIRE_API_KEY=false`, `-o console_output_style=classic`, dan `INDOCLICKBAIT_DB_PATH` sementara.
 
 ## Kode & Git
 - [2026-12-07] Commit tanpa verifikasi -> Lakukan sebaliknya: jalankan tes atau skrip pengecekan dulu sebelum commit, dan jangan commit `data/raw/` atau `venv/`.
