@@ -12,6 +12,7 @@ interface EpochLineChartProps {
   history: EpochMetrics[];
   series: EpochSeries[];
   bestEpoch: number;
+  domainMaxEpoch?: number;
   yLabel: string;
   formatTick: (value: number) => string;
 }
@@ -26,12 +27,13 @@ export function EpochLineChart({
   history,
   series,
   bestEpoch,
+  domainMaxEpoch,
   yLabel,
   formatTick,
 }: EpochLineChartProps) {
   const epochs = history.map((row) => row.epoch);
   const minEpoch = Math.min(...epochs);
-  const maxEpoch = Math.max(...epochs);
+  const maxEpoch = Math.max(...epochs, domainMaxEpoch ?? 0);
   const values = history.flatMap((row) => series.map((item) => row[item.key] as number));
   const rawMin = Math.min(...values);
   const rawMax = Math.max(...values);
@@ -46,7 +48,9 @@ export function EpochLineChart({
   const y = (value: number) => PAD.top + (1 - (value - yMin) / (yMax - yMin)) * plotHeight;
 
   const yTicks = Array.from({ length: Y_TICKS }, (_, i) => yMin + ((yMax - yMin) * i) / (Y_TICKS - 1));
-  const xTicks = epochs.filter((epoch) => epoch === minEpoch || epoch % 5 === 0 || epoch === maxEpoch);
+  const xTicks = Array.from({ length: maxEpoch - minEpoch + 1 }, (_, i) => minEpoch + i).filter(
+    (epoch) => epoch === minEpoch || epoch % 5 === 0 || epoch === maxEpoch,
+  );
   const summary = series
     .map((item) => `${item.label} ${formatTick(history[history.length - 1][item.key] as number)}`)
     .join(', ');

@@ -2,11 +2,13 @@ import type {
   ApiAccessMode,
   APIErrorResponse,
   ErrorCode,
+  EvaluationSummaryResponse,
   FeedbackRequest,
   FeedbackResponse,
   HealthResponse,
   HistoryQueryParams,
   HistoryResponse,
+  InspectPreprocessingResponse,
   PredictBatchRequest,
   PredictBatchResponse,
   PredictRequest,
@@ -117,7 +119,33 @@ function isApiErrorPayload(payload: unknown): payload is APIErrorResponse {
   );
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function buildApiError(response: Response): Promise<ApiRequestError> {
+  let payload: unknown = null;
+  if ((response.headers.get('content-type') ?? '').includes('application/json')) {
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+  }
+  if (isApiErrorPayload(payload)) {
+    return new ApiRequestError(
+      payload.error.message,
+      payload.error.code,
+      response.status,
+      payload.error.details ?? null,
+    );
+  }
+  return new ApiRequestError(
+    `Permintaan gagal diproses oleh server (HTTP ${response.status}).`,
+    'INTERNAL_ERROR',
+    response.status,
+    null,
+  );
+}
+
+/** Fetch dengan X-API-Key aktif; melempar ApiRequestError seragam bila respons bukan 2xx. */
+export async function requestRaw(path: string, init?: RequestInit): Promise<Response> {
   const activeKey = path === '/api/v1/health' ? null : API_ACCESS_KEYS[currentAccessMode];
   let response: Response;
   try {
@@ -141,34 +169,18 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   captureRateLimitHeaders(response.headers);
+  if (!response.ok) throw await buildApiError(response);
+  return response;
+}
 
-  let payload: unknown = null;
-  if ((response.headers.get('content-type') ?? '').includes('application/json')) {
-    try {
-      payload = await response.json();
-    } catch {
-      payload = null;
-    }
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await requestRaw(path, init);
+  if (!(response.headers.get('content-type') ?? '').includes('application/json')) return null as T;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    return null as T;
   }
-
-  if (!response.ok) {
-    if (isApiErrorPayload(payload)) {
-      throw new ApiRequestError(
-        payload.error.message,
-        payload.error.code,
-        response.status,
-        payload.error.details ?? null,
-      );
-    }
-    throw new ApiRequestError(
-      `Permintaan gagal diproses oleh server (HTTP ${response.status}).`,
-      'INTERNAL_ERROR',
-      response.status,
-      null,
-    );
-  }
-
-  return payload as T;
 }
 
 export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
@@ -177,6 +189,30 @@ export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
 
 export function fetchTrainingEpochs(signal?: AbortSignal): Promise<TrainingEpochsResponse> {
   return requestJson<TrainingEpochsResponse>('/api/v1/training-epochs', { method: 'GET', signal });
+}
+
+export function inspectPreprocessing(
+  title: string,
+  signal?: AbortSignal,
+): Promise<InspectPreprocessingResponse> {
+  return requestJson<InspectPreprocessingResponse>('/api/v1/inspect-preprocessing', {
+    method: 'POST',
+    body: JSON.stringify({ title: title.trim() }),
+    signal,
+  });
+}
+
+export function fetchEvaluationSummary(signal?: AbortSignal): Promise<EvaluationSummaryResponse> {
+  return requestJson<EvaluationSummaryResponse>('/api/v1/evaluation-summary', { method: 'GET', signal });
+}
+
+export async function fetchConfusionMatrixBlob(signal?: AbortSignal): Promise<Blob> {
+  const response = await requestRaw('/api/v1/evaluation-confusion-matrix', {
+    method: 'GET',
+    headers: { Accept: 'image/svg+xml' },
+    signal,
+  });
+  return response.blob();
 }
 
 export function predictHeadline(body: PredictRequest): Promise<PredictResponse> {

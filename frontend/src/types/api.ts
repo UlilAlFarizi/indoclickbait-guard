@@ -5,6 +5,7 @@ export type SourceType = 'direct' | 'url' | 'batch';
 export type ErrorCode =
   | 'BAD_REQUEST'
   | 'UNAUTHORIZED_API_KEY'
+  | 'TRAINING_ALREADY_RUNNING'
   | 'TIER_UPGRADE_REQUIRED'
   | 'NOT_FOUND'
   | 'IDEMPOTENCY_CONFLICT'
@@ -170,4 +171,118 @@ export interface TrainingEpochsResponse {
   best_epoch: number;
   best_epoch_metric: string;
   history: EpochMetrics[];
+}
+
+export interface TrainingStreamStart {
+  total_epochs: number;
+  batch_size: number;
+  train_rows: number;
+  val_rows: number;
+  num_features: number;
+}
+
+export interface TrainingStreamDone {
+  total_epochs: number;
+  best_epoch: number | null;
+  best_epoch_metric: string;
+  total_time_ms: number;
+}
+
+export interface InspectPreprocessingResponse {
+  raw_title: string;
+  lexical_features: Record<string, number>;
+  cleaned_stemmed_text: string;
+  trigger_words: string[];
+  hybrid_summary: {
+    lexical_dim: number;
+    token_count: number;
+    word_ngram_total: number;
+    word_ngram_unique: number;
+    char_ngram_total: number;
+    char_ngram_unique: number;
+    estimated_nonzero_features: number;
+  };
+}
+
+export interface MisclassifiedSample {
+  error_type: string;
+  rank: number;
+  fold: number;
+  title: string;
+  actual_label: string;
+  predicted_label: string;
+  clickbait_score_pct: number;
+  trigger_words: string[];
+}
+
+export interface ModelScores {
+  accuracy_mean: number;
+  precision_mean: number;
+  recall_mean: number;
+  f1_mean: number;
+  f1_std: number;
+  cv_seconds: number;
+}
+
+export interface ScenarioSummary {
+  dataset_rows: number;
+  models: Record<string, ModelScores>;
+}
+
+export interface MetricsSummary {
+  production_scenario: string;
+  best_model: string;
+  scenarios: Record<string, ScenarioSummary>;
+}
+
+export interface OofMetrics {
+  accuracy: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  roc_auc: number;
+}
+
+export interface EvaluationReport {
+  evaluation_method: string;
+  total_samples: number;
+  oof_metrics: OofMetrics;
+  confusion_matrix: { tn: number; fp: number; fn: number; tp: number };
+}
+
+export interface TemporalReport {
+  total_samples: number;
+  metrics: { accuracy: number; precision: number; recall: number; f1: number };
+  misclassified_count?: number;
+}
+
+export interface BenchmarkBatchRow {
+  batch_size: number;
+  mean_ms: number;
+  p95_ms: number;
+  cost_per_title_ms: number;
+}
+
+export interface BenchmarkEndpointRow {
+  endpoint: string;
+  mean_ms: number;
+  p95_ms: number;
+  within_500ms_target: boolean;
+}
+
+export interface BenchmarkLatency {
+  sla_target_ms: number;
+  predict_batch_scalability: BenchmarkBatchRow[];
+  fastapi_endpoints: BenchmarkEndpointRow[];
+  summary: Record<string, number | boolean>;
+}
+
+export interface EvaluationSummaryResponse {
+  metrics_summary: MetricsSummary | null;
+  evaluation_report: EvaluationReport | null;
+  temporal_2026: TemporalReport | null;
+  misclassified_samples: MisclassifiedSample[] | null;
+  confusion_matrix_url: string | null;
+  benchmark_latency: BenchmarkLatency | null;
+  unavailable: Record<string, string>;
 }
