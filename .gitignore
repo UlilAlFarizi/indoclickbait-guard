@@ -31,3 +31,6 @@ data/*.db
 data/*.db-journal
 data/*.db-wal
 
+# Paket berbagi offline
+dist_share/
+
