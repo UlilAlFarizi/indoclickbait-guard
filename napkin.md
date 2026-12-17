@@ -23,6 +23,7 @@
 - [2026-12-16] Memanggil `hmac.compare_digest(str, str)` langsung pada header mentah gagal saat menerima karakter non-ASCII dan state rate limiter in-memory dapat bocor antar-tes -> Lakukan sebaliknya: encode string ke UTF-8 `bytes` sebelum `hmac.compare_digest` dan bersihkan bucket rate limiter pada `lifespan` aplikasi.
 - [2026-12-16] `git add`/`git commit` di sandbox gagal `Unable to create .git/index.lock: Permission denied` -> Lakukan sebaliknya: jalankan hanya langkah `git add` dan `git commit` dengan izin di luar sandbox, sisanya (pytest, build, skrip) tetap di sandbox.
 - [2026-12-16] Skrip pelatihan memakai `matplotlib` padahal tidak ada di `requirements.txt` -> Lakukan sebaliknya: impor `matplotlib` secara opsional (`try/except ImportError`) dan tetap simpan JSON & CSV; jangan menambah dependensi tanpa izin.
+- [2026-12-17] `StreamingResponse` Starlette tidak segera memanggil `.close()` pada generator sinkron ketika klien SSE memutus koneksi di tengah aliran sehingga `threading.Lock` di `finally` tertahan -> Lakukan sebaliknya: tutup generator secara eksplisit via `anyio.to_thread.run_sync` di dalam `finally` ber-`CancelScope(shield=True)` pada subclass `StreamingResponse`.
 
 ## Kode & Git
 - [2026-12-07] Commit tanpa verifikasi -> Lakukan sebaliknya: jalankan tes atau skrip pengecekan dulu sebelum commit, dan jangan commit `data/raw/` atau `venv/`.
