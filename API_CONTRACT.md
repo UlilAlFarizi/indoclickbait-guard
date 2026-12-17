@@ -33,6 +33,8 @@ Dokumen ini merupakan **acuan tunggal (*Single Source of Truth*)** yang mengunci
 | `POST` | `/api/v1/inspect-preprocessing` | *(Tambahan)* Tahapan preprocessing nyata untuk satu judul | `200 OK` |
 | `GET` | `/api/v1/evaluation-summary` | *(Tambahan)* Ringkasan artefak evaluasi pemodelan (baca-saja) | `200 OK` |
 | `GET` | `/api/v1/evaluation-confusion-matrix` | *(Tambahan)* Gambar Confusion Matrix `image/svg+xml` | `200 OK` |
+| `GET` | `/api/v1/benchmark/stream` | *(Tambahan)* Benchmark live kompleksitas Big-O & vektorisasi `predict_batch` vs sekuensial via SSE (`text/event-stream`), hanya di memori | `200 OK` |
+| `GET` | `/api/v1/testing/stream` | *(Tambahan)* Eksekusi suite `pytest` live terisolasi via SSE (`text/event-stream`) dengan SQLite sementara | `200 OK` |
 
 ---
 
@@ -64,16 +66,21 @@ Seluruh respons non-`2xx` (termasuk override atas `HTTPException` dan `RequestVa
 | HTTP Status | `error.code` | Kondisi Pemicu |
 | :--- | :--- | :--- |
 | `400 Bad Request` | `BAD_REQUEST` | Payload JSON rusak atau header wajib tidak dapat diparse |
+| `401 Unauthorized` | `UNAUTHORIZED_API_KEY` | Header `X-API-Key` kosong, tidak dikenali, atau tidak aktif saat autentikasi paket diaktifkan |
+| `403 Forbidden` | `TIER_UPGRADE_REQUIRED` | Kunci paket `free` mengakses endpoint khusus paket `pro` (`/api/v1/predict-batch`) |
 | `404 Not Found` | `NOT_FOUND` | Endpoint atau `analysis_id` yang dirujuk pada `/feedback` tidak ditemukan |
 | `409 Conflict` | `IDEMPOTENCY_CONFLICT` | Request dengan `Idempotency-Key` yang sama masih berstatus *in-flight* |
 | `409 Conflict` | `TRAINING_ALREADY_RUNNING` | Simulasi pelatihan `/training-epochs/stream` lain masih berjalan |
+| `409 Conflict` | `BENCHMARK_ALREADY_RUNNING` | Simulasi benchmark `/benchmark/stream` lain masih berjalan |
+| `409 Conflict` | `TEST_RUN_ALREADY_RUNNING` | Eksekusi pengujian `/testing/stream` lain masih berjalan |
 | `422 Unprocessable Entity` | `VALIDATION_ERROR` | Field tidak lolos validasi skema/batas panjang/rentang nilai |
 | `422 Unprocessable Entity` | `UNSUPPORTED_URL` | Skema URL bukan `http`/`https` atau mengarah ke host lokal/IP privat (proteksi SSRF) |
 | `422 Unprocessable Entity` | `EXTRACTION_FAILED` | Halaman web berhasil diunduh tetapi judul berita yang valid gagal diekstrak |
 | `422 Unprocessable Entity` | `IDEMPOTENCY_KEY_REUSED` | `Idempotency-Key` yang sama dikirim ulang dengan isi payload berbeda |
+| `429 Too Many Requests` | `RATE_LIMIT_EXCEEDED` | Kuota permintaan per menit paket `X-API-Key` telah melampaui batas *sliding window* |
 | `502 Bad Gateway` | `UPSTREAM_FETCH_ERROR` | Portal berita target menolak koneksi atau mengembalikan status HTTP gagal |
 | `503 Service Unavailable` | `SERVICE_UNAVAILABLE` | Artefak model ML gagal dimuat atau koneksi database SQLite terputus |
-| `504 Gateway Timeout` | `UPSTREAM_TIMEOUT` | Pengambilan halaman URL melampaui batas waktu (timeout 10 detik) |
+| `504 Gateway Timeout` | `UPSTREAM_TIMEOUT` | Pengambilan halaman URL melampaui batas waktu (timeout 8 detik) |
 | `500 Internal Server Error` | `INTERNAL_ERROR` | Kesalahan tak terduga di sisi server |
 
 ---
@@ -163,7 +170,7 @@ Mengunduh halaman berita dari URL publik menggunakan `requests` + `BeautifulSoup
 - **Aturan Validasi & Keamanan Input**:
   - `url` (`string`, wajib, panjang maks `2048` karakter): wajib berskema `http://` atau `https://` dengan domain publik valid.
   - Tolak alamat lokal/privat (`localhost`, `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`) dengan `422 UNSUPPORTED_URL`.
-  - Batasi timeout unduhan `10` detik (`504 UPSTREAM_TIMEOUT` bila lewat) dan ukuran pembacaan respons maksimal `2 MB`.
+  - Batasi timeout unduhan `8` detik (`504 UPSTREAM_TIMEOUT` bila lewat, mengikuti `DEFAULT_TIMEOUT_SECONDS = 8.0` di `backend/scraper.py`) dan ukuran pembacaan respons maksimal `2 MB`.
   - Apabila halaman tidak memiliki judul berita valid (< 3 karakter setelah dibersihkan), kembalikan `422 EXTRACTION_FAILED`.
 - **Request Body**:
 
@@ -407,6 +414,36 @@ Mengembalikan `ml/artifacts/bab4_confusion_matrix.svg` sebagai `image/svg+xml` d
 
 ---
 
+### 3.12 `GET /api/v1/benchmark/stream` (Tambahan Backward-Compatible)
+
+Menjalankan benchmark skalabilitas algoritma secara *real-time* di memori: membandingkan eksekusi tervektorisasi `ml.predictor.predict_batch` terhadap pemanggilan sekuensial `ml.predictor.predict_title` pada ukuran batch `N = [1, 5, 10, 25, 50, 100]` (mengambil sampel judul dari `data/processed/clickid_ready.csv`, dengan fallback otomatis ke korpus judul bawaan bila berkas belum tersedia). Tidak menimpa `reports/benchmark_latency.json` maupun `*.joblib`.
+
+- **Query**: `iterations` (`integer`, opsional, default `5`, rentang `3..20`).
+- **Header respons**: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
+- **Urutan event SSE**:
+  - `event: start` -> `{ "batch_sizes": [1, 5, 10, 25, 50, 100], "iterations": iterations, "sla_target_ms": 500.0, "complexity": { "preprocessing": "O(m)", "tfidf_transform": "O(m)", "linear_classifier": "O(s)", "pattern_memory_cosine": "O(k * s), k = 3313" } }`
+  - `data: {...}` per ukuran `N` selesai -> `{ "batch_size": N, "batch_mean_ms", "batch_p95_ms", "sequential_mean_ms", "cost_per_title_ms", "throughput_titles_per_sec", "vectorization_speedup", "within_sla" }`
+  - `event: done` -> `{ "max_speedup", "batch_100_mean_ms", "all_within_sla", "total_time_ms" }`
+  - `event: error` (bila terjadi kegagalan internal di tengah aliran) -> `{ "code": "INTERNAL_ERROR", "message": "..." }`
+- **Kunci**: hanya satu benchmark aktif pada satu waktu (`409 BENCHMARK_ALREADY_RUNNING` bila sedang berjalan); kunci otomatis dilepas saat selesai maupun saat klien memutus koneksi.
+
+---
+
+### 3.13 `GET /api/v1/testing/stream` (Tambahan Backward-Compatible)
+
+Menjalankan suite pengujian `pytest -v --tb=short -o console_output_style=classic -k "not test_testing_stream_live"` di dalam subproses terisolasi (`PYTHONUNBUFFERED=1`, `REQUIRE_API_KEY=false`, dan `INDOCLICKBAIT_DB_PATH` diarahkan ke file SQLite sementara di dalam `tempfile.TemporaryDirectory()` agar `data/indoclickbait.db` tidak pernah tersentuh), lalu menyiarkan hasil tiap test case baris demi baris melalui Server-Sent Events.
+
+- **Request**: Tanpa query parameter dan tanpa body.
+- **Header respons**: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
+- **Urutan event SSE**:
+  - `event: start` -> `{ "suite_files": ["tests/test_preprocessing.py", "tests/test_predictor.py", "tests/test_api.py"], "isolated_db": true }`
+  - `data: {...}` tiap 1 test case selesai -> `{ "index", "nodeid", "file", "category", "test_name", "status" ("PASSED" | "FAILED" | "SKIPPED"), "progress_pct" }` dengan pengelompokan `category`: `NLP Preprocessing`, `ML Predictor`, `REST API Contract`, `Anti-SSRF Security`, `Idempotency`, `Commercial Auth & Rate Limiter`, dan `SSE Streaming`.
+  - `event: done` -> `{ "total", "passed", "failed", "skipped", "pass_rate_pct", "duration_sec", "exit_code" }`
+  - `event: error` (bila subproses gagal dijalankan) -> `{ "code": "INTERNAL_ERROR", "message": "..." }`
+- **Kunci & Pembersihan**: hanya satu eksekusi test aktif pada satu waktu (`409 TEST_RUN_ALREADY_RUNNING` bila sedang berjalan). Apabila klien memutus koneksi di tengah eksekusi, subproses anak dihentikan (`terminate()`/`kill()`), direktori sementara dibersihkan, dan kunci dilepas di blok `finally`.
+
+---
+
 ## 4. Kontrak Tipe TypeScript (Acuan Frontend)
 
 Frontend `frontend/src/` wajib menyelaraskan definisi tipe klien HTTP dengan kontrak berikut tanpa mengubah nama properti:
@@ -417,8 +454,13 @@ export type RiskCategory = 'Informatif' | 'Clickbait Ringan' | 'Clickbait Tinggi
 export type SourceType = 'direct' | 'url' | 'batch';
 
 export type ErrorCode =
-  | 'TRAINING_ALREADY_RUNNING'
   | 'BAD_REQUEST'
+  | 'UNAUTHORIZED_API_KEY'
+  | 'TIER_UPGRADE_REQUIRED'
+  | 'RATE_LIMIT_EXCEEDED'
+  | 'TRAINING_ALREADY_RUNNING'
+  | 'BENCHMARK_ALREADY_RUNNING'
+  | 'TEST_RUN_ALREADY_RUNNING'
   | 'NOT_FOUND'
   | 'IDEMPOTENCY_CONFLICT'
   | 'VALIDATION_ERROR'
@@ -623,5 +665,64 @@ export interface EvaluationSummaryResponse {
   confusion_matrix_url: string | null;
   benchmark_latency: Record<string, unknown> | null;
   unavailable: Record<string, string>;
+}
+
+export interface BenchmarkComplexity {
+  preprocessing: string;
+  tfidf_transform: string;
+  linear_classifier: string;
+  pattern_memory_cosine: string;
+}
+
+export interface BenchmarkStreamStart {
+  batch_sizes: number[];
+  iterations: number;
+  sla_target_ms: number;
+  complexity: BenchmarkComplexity;
+}
+
+export interface BenchmarkStreamRow {
+  batch_size: number;
+  batch_mean_ms: number;
+  batch_p95_ms: number;
+  sequential_mean_ms: number;
+  cost_per_title_ms: number;
+  throughput_titles_per_sec: number;
+  vectorization_speedup: number;
+  within_sla: boolean;
+}
+
+export interface BenchmarkStreamDone {
+  max_speedup: number;
+  batch_100_mean_ms: number | null;
+  all_within_sla: boolean;
+  total_time_ms: number;
+}
+
+export type TestCaseStatus = 'PASSED' | 'FAILED' | 'SKIPPED';
+
+export interface TestingStreamStart {
+  suite_files: string[];
+  isolated_db: boolean;
+}
+
+export interface TestingStreamCase {
+  index: number;
+  nodeid: string;
+  file: string;
+  category: string;
+  test_name: string;
+  status: TestCaseStatus;
+  progress_pct: number;
+}
+
+export interface TestingStreamDone {
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  pass_rate_pct: number;
+  duration_sec: number;
+  exit_code: number;
 }
 ```
