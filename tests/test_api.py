@@ -1189,3 +1189,243 @@ def test_close_stream_releases_lock_of_suspended_and_busy_generators(tiny_traini
     finally:
         tiny_training_split._sse = original_sse
     assert not tiny_training_split.TRAINING_LOCK.locked()
+
+
+@pytest.mark.parametrize("query", ["iterations=2", "iterations=21", "iterations=abc"])
+def test_benchmark_stream_validates_query_boundaries(client: TestClient, query: str):
+    resp = client.get(f"/api/v1/benchmark/stream?{query}")
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_benchmark_stream_emits_batch_metrics_and_fallback_corpus(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import backend.benchmark_stream as benchmark_stream
+
+    # Uji fallback otomatis ke daftar judul bawaan saat clickid_ready.csv belum tersedia
+    monkeypatch.setattr(benchmark_stream, "DATASET_PATH", tmp_path / "tidak_ada_clickid.csv")
+    monkeypatch.setattr(benchmark_stream, "_corpus_cache", None)
+
+    resp = client.get("/api/v1/benchmark/stream?iterations=3")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    assert resp.headers["cache-control"] == "no-cache"
+    assert resp.headers["x-accel-buffering"] == "no"
+
+    events = _parse_sse(resp.text)
+    names = [name for name, _ in events]
+    assert names[0] == "start"
+    assert names[-1] == "done"
+
+    start_payload = events[0][1]
+    assert start_payload["batch_sizes"] == [1, 5, 10, 25, 50, 100]
+    assert start_payload["iterations"] == 3
+    assert start_payload["sla_target_ms"] == 500.0
+    assert start_payload["complexity"] == {
+        "preprocessing": "O(m)",
+        "tfidf_transform": "O(m)",
+        "linear_classifier": "O(s)",
+        "pattern_memory_cosine": "O(k * s), k = 3313",
+    }
+
+    rows = [payload for name, payload in events if name == "message"]
+    assert [row["batch_size"] for row in rows] == [1, 5, 10, 25, 50, 100]
+    assert set(rows[0].keys()) == {
+        "batch_size",
+        "batch_mean_ms",
+        "batch_p95_ms",
+        "sequential_mean_ms",
+        "cost_per_title_ms",
+        "throughput_titles_per_sec",
+        "vectorization_speedup",
+        "within_sla",
+    }
+    assert all(row["batch_mean_ms"] > 0 for row in rows)
+    assert all(row["throughput_titles_per_sec"] > 0 for row in rows)
+
+    done_payload = events[-1][1]
+    assert set(done_payload.keys()) == {
+        "max_speedup",
+        "batch_100_mean_ms",
+        "all_within_sla",
+        "total_time_ms",
+    }
+    assert done_payload["max_speedup"] >= 1.0
+    assert done_payload["batch_100_mean_ms"] == rows[-1]["batch_mean_ms"]
+    assert isinstance(done_payload["all_within_sla"], bool)
+    assert not benchmark_stream.BENCHMARK_LOCK.locked()
+
+
+def test_benchmark_stream_returns_409_and_releases_on_disconnect(client: TestClient):
+    import backend.benchmark_stream as benchmark_stream
+
+    assert benchmark_stream.BENCHMARK_LOCK.acquire(blocking=False)
+    try:
+        resp = client.get("/api/v1/benchmark/stream?iterations=3")
+    finally:
+        benchmark_stream.BENCHMARK_LOCK.release()
+
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "BENCHMARK_ALREADY_RUNNING"
+
+    stream = benchmark_stream.open_benchmark_stream(iterations=3)
+    assert benchmark_stream.BENCHMARK_LOCK.locked()
+    next(stream)
+    benchmark_stream.close_stream(stream)
+    assert not benchmark_stream.BENCHMARK_LOCK.locked()
+
+
+def test_testing_stream_live_parses_pytest_events_and_isolates_db(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    import io
+
+    import backend.testing_stream as testing_stream
+
+    captured: dict[str, object] = {}
+    sample_stdout = "\n".join(
+        [
+            "============================= test session starts =============================",
+            "collecting ... collected 9 items / 2 deselected / 7 selected",
+            "tests/test_preprocessing.py::test_lexical_features_extracted_from_raw_text PASSED",
+            "tests/test_predictor.py::test_predict_clickbait_headline PASSED",
+            "tests/test_api.py::test_health_endpoint_returns_ready_contract PASSED",
+            "tests/test_api.py::test_predict_url_rejects_ssrf_targets PASSED",
+            "tests/test_api.py::test_feedback_idempotency_replay_and_payload_mismatch PASSED",
+            "tests/test_api.py::test_auth_requires_valid_api_key_when_enabled_and_exempts_health PASSED",
+            "tests/test_api.py::test_training_stream_validates_query_boundaries[epochs=4] SKIPPED",
+            "=================== 6 passed, 1 skipped, 2 deselected in 1.42s ===================",
+            "",
+        ]
+    )
+
+    class FakePopen:
+        def __init__(self, cmd, **kwargs):
+            captured["cmd"] = list(cmd)
+            captured["env"] = dict(kwargs.get("env") or {})
+            self.stdout = io.StringIO(sample_stdout)
+            self.returncode = 0
+            self.terminated = False
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+        def terminate(self):
+            self.terminated = True
+            self.returncode = -15
+
+        def kill(self):
+            self.terminated = True
+            self.returncode = -9
+
+    monkeypatch.setattr(testing_stream.subprocess, "Popen", FakePopen)
+
+    resp = client.get("/api/v1/testing/stream")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+
+    cmd = captured["cmd"]
+    assert isinstance(cmd, list)
+    assert "-k" in cmd and "not test_testing_stream_live" in cmd
+    assert "-o" in cmd and "console_output_style=classic" in cmd
+
+    env = captured["env"]
+    assert isinstance(env, dict)
+    assert env.get("PYTHONUNBUFFERED") == "1"
+    assert env.get("REQUIRE_API_KEY") == "false"
+    isolated_db_path = str(env.get("INDOCLICKBAIT_DB_PATH", ""))
+    assert isolated_db_path.endswith(".db")
+    assert "data\\indoclickbait.db" not in isolated_db_path.lower()
+    assert "data/indoclickbait.db" not in isolated_db_path.lower()
+
+    events = _parse_sse(resp.text)
+    assert events[0][0] == "start"
+    assert events[0][1] == {
+        "suite_files": [
+            "tests/test_preprocessing.py",
+            "tests/test_predictor.py",
+            "tests/test_api.py",
+        ],
+        "isolated_db": True,
+    }
+
+    cases = [payload for name, payload in events if name == "message"]
+    assert len(cases) == 7
+    assert [c["index"] for c in cases] == [1, 2, 3, 4, 5, 6, 7]
+    assert [c["category"] for c in cases] == [
+        "NLP Preprocessing",
+        "ML Predictor",
+        "REST API Contract",
+        "Anti-SSRF Security",
+        "Idempotency",
+        "Commercial Auth & Rate Limiter",
+        "SSE Streaming",
+    ]
+    assert cases[-1]["status"] == "SKIPPED"
+    assert cases[-1]["progress_pct"] == 100.0
+
+    done = events[-1][1]
+    assert events[-1][0] == "done"
+    assert done["total"] == 7
+    assert done["passed"] == 6
+    assert done["failed"] == 0
+    assert done["skipped"] == 1
+    assert done["pass_rate_pct"] == round((6 / 7) * 100.0, 2)
+    assert done["exit_code"] == 0
+    assert done["duration_sec"] >= 0.0
+    assert not testing_stream.TESTING_LOCK.locked()
+
+
+def test_testing_stream_live_returns_409_and_terminates_child_on_disconnect(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    import io
+
+    import backend.testing_stream as testing_stream
+
+    assert testing_stream.TESTING_LOCK.acquire(blocking=False)
+    try:
+        resp = client.get("/api/v1/testing/stream")
+    finally:
+        testing_stream.TESTING_LOCK.release()
+
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "TEST_RUN_ALREADY_RUNNING"
+
+    state = {"terminated": False}
+
+    class HangingPopen:
+        def __init__(self, *_args, **_kwargs):
+            self.stdout = io.StringIO(
+                "collecting ... collected 2 items\n"
+                "tests/test_predictor.py::test_predict_clickbait_headline PASSED\n"
+            )
+            self.returncode = None
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            self.returncode = 0 if self.returncode is None else self.returncode
+            return self.returncode
+
+        def terminate(self):
+            state["terminated"] = True
+            self.returncode = -15
+
+        def kill(self):
+            state["terminated"] = True
+            self.returncode = -9
+
+    monkeypatch.setattr(testing_stream.subprocess, "Popen", HangingPopen)
+    handle = testing_stream.open_testing_stream()
+    assert testing_stream.TESTING_LOCK.locked()
+    assert next(handle.stream).startswith(":")
+    assert "event: start" in next(handle.stream)
+    testing_stream.close_testing_stream(handle)
+    assert state["terminated"] is True
+    assert not testing_stream.TESTING_LOCK.locked()

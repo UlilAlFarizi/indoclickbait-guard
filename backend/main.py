@@ -56,6 +56,16 @@ from backend.schemas import (
     TrainingEpochsResponse,
 )
 from backend.scraper import ScraperError, scrape_article
+from backend.benchmark_stream import (
+    BenchmarkBusyError,
+    BenchmarkStreamingResponse,
+    open_benchmark_stream,
+)
+from backend.testing_stream import (
+    TestingBusyError,
+    TestingStreamingResponse,
+    open_testing_stream,
+)
 from backend.training_stream import (
     DatasetMissingError,
     TrainingBusyError,
@@ -521,6 +531,35 @@ def get_training_epochs_stream(
             "Simulasi pelatihan lain sedang berjalan. Tunggu hingga selesai atau hentikan terlebih dahulu.",
         ) from exc
     return TrainingStreamingResponse(stream)
+
+
+@app.get("/api/v1/benchmark/stream")
+def get_benchmark_stream(
+    iterations: int = Query(5, ge=3, le=20),
+) -> BenchmarkStreamingResponse:
+    _ensure_ml_ready()
+    try:
+        stream = open_benchmark_stream(iterations)
+    except BenchmarkBusyError as exc:
+        raise AppError(
+            409,
+            "BENCHMARK_ALREADY_RUNNING",
+            "Simulasi benchmark lain sedang berjalan. Tunggu hingga selesai atau hentikan terlebih dahulu.",
+        ) from exc
+    return BenchmarkStreamingResponse(stream)
+
+
+@app.get("/api/v1/testing/stream")
+def get_testing_stream() -> TestingStreamingResponse:
+    try:
+        handle = open_testing_stream()
+    except TestingBusyError as exc:
+        raise AppError(
+            409,
+            "TEST_RUN_ALREADY_RUNNING",
+            "Eksekusi pengujian pytest lain sedang berjalan. Tunggu hingga selesai atau hentikan terlebih dahulu.",
+        ) from exc
+    return TestingStreamingResponse(handle)
 
 
 @app.post("/api/v1/inspect-preprocessing", response_model=InspectPreprocessingResponse)
