@@ -222,7 +222,7 @@ class BenchmarkStreamingResponse(StreamingResponse):
         super().__init__(
             stream,
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
         self._stream = stream
 

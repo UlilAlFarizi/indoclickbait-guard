@@ -1,14 +1,18 @@
 import json
+import os
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Match
 
 from backend.auth import (
     commercial_api_key_middleware,
@@ -80,12 +84,35 @@ MODEL_ARTIFACT_PATH = ARTIFACTS_DIR / "best_clickbait_pipeline.joblib"
 PATTERNS_ARTIFACT_PATH = ARTIFACTS_DIR / "clickbait_patterns.joblib"
 METRICS_SUMMARY_PATH = ARTIFACTS_DIR / "metrics_summary.json"
 EPOCH_HISTORY_PATH = ROOT_DIR / "reports" / "epoch_training_history.json"
+FRONTEND_DIST_DIR = ROOT_DIR / "frontend" / "dist"
 
 API_VERSION = "1.0.0"
 ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
+SPA_RESERVED_PREFIXES = {"api", "docs", "redoc"}
+
+
+def get_allowed_origins() -> list[str]:
+    origins = list(ALLOWED_ORIGINS)
+    extra_raw = os.getenv("CORS_ALLOW_ORIGINS", "")
+    for item in extra_raw.split(","):
+        cleaned = item.strip().rstrip("/")
+        if cleaned and cleaned not in origins:
+            origins.append(cleaned)
+    return origins
+
+
+class DynamicCORSMiddleware(CORSMiddleware):
+    def is_allowed_origin(self, origin: str) -> bool:
+        allowed = get_allowed_origins()
+        return "*" in allowed or origin in allowed or super().is_allowed_origin(origin)
+
+
+def _is_live_testing_stream_allowed() -> bool:
+    raw = os.getenv("ALLOW_LIVE_TESTING_STREAM", "true").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
 
 
 class AppError(Exception):
@@ -160,8 +187,8 @@ app = FastAPI(
 app.middleware("http")(commercial_api_key_middleware)
 
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
+    DynamicCORSMiddleware,
+    allow_origins=get_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -551,6 +578,12 @@ def get_benchmark_stream(
 
 @app.get("/api/v1/testing/stream")
 def get_testing_stream() -> TestingStreamingResponse:
+    if not _is_live_testing_stream_allowed():
+        raise AppError(
+            403,
+            "FEATURE_DISABLED",
+            "Fitur Live Pytest Suite dinonaktifkan pada mode deployment publik ini.",
+        )
     try:
         handle = open_testing_stream()
     except TestingBusyError as exc:
@@ -633,3 +666,91 @@ def post_feedback(
         response.headers["Idempotent-Replayed"] = "true"
 
     return FeedbackResponse(**result)
+
+
+def _is_reserved_non_spa_path(path: str) -> bool:
+    cleaned = path.lstrip("/")
+    if cleaned == "openapi.json":
+        return True
+    first_segment = cleaned.split("/", 1)[0]
+    return first_segment in SPA_RESERVED_PREFIXES
+
+
+class _SpaFallbackRoute(APIRoute):
+    def matches(self, scope: dict[str, Any]) -> tuple[Match, dict[str, Any]]:
+        if scope.get("type") == "http":
+            if scope.get("method") not in {"GET", "HEAD"}:
+                return Match.NONE, {}
+            if _is_reserved_non_spa_path(str(scope.get("path", ""))):
+                return Match.NONE, {}
+            if not (FRONTEND_DIST_DIR / "index.html").is_file():
+                return Match.NONE, {}
+        return super().matches(scope)
+
+
+def serve_frontend_spa(request: Request, full_path: str) -> FileResponse:
+    dist_dir = FRONTEND_DIST_DIR.resolve()
+    index_file = dist_dir / "index.html"
+    if not index_file.is_file() or _is_reserved_non_spa_path(request.url.path):
+        raise AppError(
+            404,
+            "NOT_FOUND",
+            "Sumber daya atau endpoint yang diminta tidak ditemukan.",
+        )
+
+    raw_path = (request.scope.get("raw_path") or b"").decode("latin-1", errors="ignore")
+    raw_unquoted = unquote(raw_path.partition("?")[0])
+    if "\\" in raw_unquoted or ".." in (seg for seg in raw_unquoted.split("/") if seg):
+        raise AppError(
+            404,
+            "NOT_FOUND",
+            "Sumber daya atau endpoint yang diminta tidak ditemukan.",
+        )
+
+    rel_path = full_path.lstrip("/")
+    if not rel_path:
+        return FileResponse(index_file, media_type="text/html")
+
+    if "\\" in full_path:
+        raise AppError(
+            404,
+            "NOT_FOUND",
+            "Sumber daya atau endpoint yang diminta tidak ditemukan.",
+        )
+
+    parts = [part for part in rel_path.split("/") if part]
+    if any(part == ".." or part.startswith(".") for part in parts):
+        raise AppError(
+            404,
+            "NOT_FOUND",
+            "Sumber daya atau endpoint yang diminta tidak ditemukan.",
+        )
+
+    candidate = (dist_dir / rel_path).resolve()
+    if not candidate.is_relative_to(dist_dir):
+        raise AppError(
+            404,
+            "NOT_FOUND",
+            "Sumber daya atau endpoint yang diminta tidak ditemukan.",
+        )
+
+    if candidate.is_file():
+        return FileResponse(candidate)
+
+    if parts[0] == "assets":
+        raise AppError(
+            404,
+            "NOT_FOUND",
+            "Aset statis tidak ditemukan.",
+        )
+
+    return FileResponse(index_file, media_type="text/html")
+
+
+app.router.add_api_route(
+    "/{full_path:path}",
+    serve_frontend_spa,
+    methods=["GET", "HEAD"],
+    include_in_schema=False,
+    route_class_override=_SpaFallbackRoute,
+)

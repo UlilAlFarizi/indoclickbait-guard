@@ -136,12 +136,17 @@ def _auth_error_response(
     )
 
 
+def _is_exempt_from_api_key(normalized_path: str) -> bool:
+    """Bebaskan health check, dokumentasi OpenAPI, serta seluruh path non-API (SPA `/` & `/assets/*`)."""
+    return normalized_path in EXEMPT_PATHS or not normalized_path.startswith("/api/v1/")
+
+
 async def commercial_api_key_middleware(request: Request, call_next):
     if request.method == "OPTIONS":
         return await call_next(request)
 
     normalized_path = request.url.path.rstrip("/") or "/"
-    if normalized_path in EXEMPT_PATHS or not normalized_path.startswith("/api/v1/"):
+    if _is_exempt_from_api_key(normalized_path):
         return await call_next(request)
 
     require_key = _is_api_key_required()

@@ -1108,7 +1108,7 @@ def test_training_stream_emits_one_event_per_epoch_then_done(client: TestClient,
     resp = client.get("/api/v1/training-epochs/stream?epochs=5&batch_size=32")
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/event-stream")
-    assert resp.headers["cache-control"] == "no-cache"
+    assert resp.headers["cache-control"] == "no-cache, no-transform"
     assert resp.headers["x-accel-buffering"] == "no"
 
     events = _parse_sse(resp.text)
@@ -1210,7 +1210,7 @@ def test_benchmark_stream_emits_batch_metrics_and_fallback_corpus(
     resp = client.get("/api/v1/benchmark/stream?iterations=3")
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/event-stream")
-    assert resp.headers["cache-control"] == "no-cache"
+    assert resp.headers["cache-control"] == "no-cache, no-transform"
     assert resp.headers["x-accel-buffering"] == "no"
 
     events = _parse_sse(resp.text)
@@ -1327,6 +1327,8 @@ def test_testing_stream_live_parses_pytest_events_and_isolates_db(
     resp = client.get("/api/v1/testing/stream")
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/event-stream")
+    assert resp.headers["cache-control"] == "no-cache, no-transform"
+    assert resp.headers["x-accel-buffering"] == "no"
 
     cmd = captured["cmd"]
     assert isinstance(cmd, list)
@@ -1428,4 +1430,170 @@ def test_testing_stream_live_returns_409_and_terminates_child_on_disconnect(
     assert "event: start" in next(handle.stream)
     testing_stream.close_testing_stream(handle)
     assert state["terminated"] is True
+    assert not testing_stream.TESTING_LOCK.locked()
+
+
+def test_cors_allow_origins_env_merges_with_default_origins(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv(
+        "CORS_ALLOW_ORIGINS",
+        " https://demo-uat.trycloudflare.com , https://uat.kampus.ac.id/ ",
+    )
+
+    for allowed_origin in (
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://demo-uat.trycloudflare.com",
+        "https://uat.kampus.ac.id",
+    ):
+        resp = client.options(
+            "/api/v1/predict",
+            headers={
+                "Origin": allowed_origin,
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.headers.get("access-control-allow-origin") == allowed_origin
+
+    blocked_resp = client.options(
+        "/api/v1/predict",
+        headers={
+            "Origin": "https://asing-tidak-terdaftar.example.com",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert blocked_resp.status_code == 400
+    assert blocked_resp.headers.get("access-control-allow-origin") is None
+
+
+def test_spa_static_serving_fallback_traversal_and_api_404_preservation(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import backend.main as backend_main
+
+    secret_env = tmp_path / ".env"
+    secret_env.write_text("SECRET_KEY=rahasia_jangan_bocor\n", encoding="utf-8")
+
+    dist_dir = tmp_path / "frontend" / "dist"
+    assets_dir = dist_dir / "assets"
+    assets_dir.mkdir(parents=True)
+    (dist_dir / "index.html").write_text(
+        "<!doctype html><html lang='id'><body><div id='root'>IndoClickbait Guard SPA</div></body></html>",
+        encoding="utf-8",
+    )
+    (assets_dir / "app-bundle.js").write_text(
+        "console.log('indoclickbait-spa-ready');",
+        encoding="utf-8",
+    )
+    (dist_dir / "favicon.svg").write_text(
+        "<svg xmlns='http://www.w3.org/2000/svg'></svg>",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(backend_main, "FRONTEND_DIST_DIR", dist_dir)
+
+    # 1. GET / mengembalikan 200 HTML index.html
+    root_resp = client.get("/")
+    assert root_resp.status_code == 200
+    assert "text/html" in root_resp.headers.get("content-type", "")
+    assert "IndoClickbait Guard SPA" in root_resp.text
+
+    # 2. File statis di bawah /assets maupun root dist dapat diakses
+    js_resp = client.get("/assets/app-bundle.js")
+    assert js_resp.status_code == 200
+    assert "indoclickbait-spa-ready" in js_resp.text
+
+    svg_resp = client.get("/favicon.svg")
+    assert svg_resp.status_code == 200
+    assert "<svg" in svg_resp.text
+
+    # 3. Route navigasi SPA sisi klien mengembalikan fallback index.html
+    spa_route_resp = client.get("/meja-redaksi/riwayat")
+    assert spa_route_resp.status_code == 200
+    assert "text/html" in spa_route_resp.headers.get("content-type", "")
+    assert "IndoClickbait Guard SPA" in spa_route_resp.text
+
+    # 4. Path traversal (../../.env, URL-encoded, backslash) & aset hilang wajib ditolak
+    for malicious_path in (
+        "/../../.env",
+        "/..%2f..%2f.env",
+        "/assets/..%2f..%2f.env",
+        "/..%5c..%5c.env",
+        "/.env",
+        "/assets/tidak-ada.js",
+    ):
+        denied_resp = client.get(malicious_path)
+        assert denied_resp.status_code == 404, f"Seharusnya ditolak: {malicious_path}"
+        assert "rahasia_jangan_bocor" not in denied_resp.text
+        assert denied_resp.json()["error"]["code"] == "NOT_FOUND"
+
+    # 5. Endpoint API tidak dikenal (GET maupun POST) TETAP 404 JSON NOT_FOUND
+    for method in ("GET", "POST"):
+        api_404 = client.request(method, "/api/v1/tidak-ada")
+        assert api_404.status_code == 404
+        assert api_404.json()["error"]["code"] == "NOT_FOUND"
+
+    bare_api_404 = client.get("/api/tidak-ada")
+    assert bare_api_404.status_code == 404
+    assert bare_api_404.json()["error"]["code"] == "NOT_FOUND"
+
+    # 6. Swagger UI (/docs) dan /openapi.json tetap berfungsi normal
+    docs_resp = client.get("/docs")
+    assert docs_resp.status_code == 200
+    assert "Swagger UI" in docs_resp.text or "openapi.json" in docs_resp.text
+    openapi_resp = client.get("/openapi.json")
+    assert openapi_resp.status_code == 200
+    assert "/api/v1/health" in openapi_resp.json().get("paths", {})
+
+
+def test_auth_spa_routes_accessible_without_api_key_when_enabled(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import backend.main as backend_main
+
+    dist_dir = tmp_path / "dist"
+    (dist_dir / "assets").mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<html><body>Editorial Desk</body></html>", encoding="utf-8")
+    (dist_dir / "assets" / "style.css").write_text("body { color: #111; }", encoding="utf-8")
+
+    monkeypatch.setattr(backend_main, "FRONTEND_DIST_DIR", dist_dir)
+    monkeypatch.setenv("REQUIRE_API_KEY", "true")
+
+    root_resp = client.get("/")
+    assert root_resp.status_code == 200
+    assert "Editorial Desk" in root_resp.text
+
+    css_resp = client.get("/assets/style.css")
+    assert css_resp.status_code == 200
+    assert "color: #111" in css_resp.text
+
+    # Sedangkan endpoint /api/v1/* selain /health tetap wajib X-API-Key
+    protected_resp = client.get("/api/v1/history")
+    assert protected_resp.status_code == 401
+    assert protected_resp.json()["error"]["code"] == "UNAUTHORIZED_API_KEY"
+
+
+def test_testing_stream_returns_403_when_live_testing_disabled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    import backend.testing_stream as testing_stream
+
+    spawned = {"called": False}
+
+    def fail_if_spawned(*_args, **_kwargs):
+        spawned["called"] = True
+        raise RuntimeError("Subproses pytest tidak boleh dijalankan saat ALLOW_LIVE_TESTING_STREAM=false")
+
+    monkeypatch.setenv("ALLOW_LIVE_TESTING_STREAM", "false")
+    monkeypatch.setattr(testing_stream.subprocess, "Popen", fail_if_spawned)
+
+    resp = client.get("/api/v1/testing/stream")
+    assert resp.status_code == 403
+    assert spawned["called"] is False
+    body = resp.json()
+    assert set(body.keys()) == {"error"}
+    assert body["error"]["code"] == "FEATURE_DISABLED"
+    assert isinstance(body["error"]["message"], str) and len(body["error"]["message"]) > 0
     assert not testing_stream.TESTING_LOCK.locked()

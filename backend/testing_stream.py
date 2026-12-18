@@ -97,6 +97,7 @@ def _generate(proc_holder: dict[str, Any]) -> Iterator[str]:
             env["INDOCLICKBAIT_DB_PATH"] = str(isolated_db)
             env["PYTHONUNBUFFERED"] = "1"
             env["REQUIRE_API_KEY"] = "false"
+            env["ALLOW_LIVE_TESTING_STREAM"] = "true"
 
             cmd = [
                 sys.executable,
@@ -258,7 +259,7 @@ class TestingStreamingResponse(StreamingResponse):
         super().__init__(
             handle.stream,
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
         self._handle = handle
 
