@@ -9,7 +9,12 @@ Dokumen ini merupakan **acuan tunggal (*Single Source of Truth*)** yang mengunci
 - **Base Path**: `/api/v1`
 - **Alamat Pengembangan Lokal**:
   - Backend FastAPI: `http://127.0.0.1:8000` (Swagger UI: `/docs`, OpenAPI Schema: `/openapi.json`)
-  - Origin Frontend (CORS diizinkan): `http://localhost:5173`, `http://127.0.0.1:5173`
+  - Origin Frontend (CORS diizinkan bawaan): `http://localhost:5173`, `http://127.0.0.1:5173`
+- **Deployment Lokal Single-Origin (Cloudflare Tunnel)**:
+  - Apabila hasil build `frontend/dist/index.html` tersedia, FastAPI otomatis menyajikan aset statis dan SPA fallback pada origin yang sama (port `8000`), dengan pengecualian tegas untuk prefix `/api`, `/docs`, `/redoc`, dan `/openapi.json`.
+  - Variabel environment opsional backend:
+    - `CORS_ALLOW_ORIGINS`: daftar origin tambahan dipisahkan koma (digabung dengan origin pengembangan bawaan).
+    - `ALLOW_LIVE_TESTING_STREAM`: sakelar eksekusi `GET /api/v1/testing/stream` (default `"true"`; setel `"false"` saat UAT publik untuk menolak pemicuan subproses `pytest` dengan `403 FEATURE_DISABLED`).
 - **Format Pertukaran Data**: `application/json; charset=utf-8`
 - **Konvensi Penamaan**: `snake_case` konsisten di seluruh body JSON dan query parameter agar selaras langsung dengan output `ml.predictor` yang terkunci *read-only*, model Pydantic, serta skema SQLite.
 - **Format Waktu**: String ISO-8601 UTC (`YYYY-MM-DDTHH:MM:SSZ`).
@@ -68,6 +73,7 @@ Seluruh respons non-`2xx` (termasuk override atas `HTTPException` dan `RequestVa
 | `400 Bad Request` | `BAD_REQUEST` | Payload JSON rusak atau header wajib tidak dapat diparse |
 | `401 Unauthorized` | `UNAUTHORIZED_API_KEY` | Header `X-API-Key` kosong, tidak dikenali, atau tidak aktif saat autentikasi paket diaktifkan |
 | `403 Forbidden` | `TIER_UPGRADE_REQUIRED` | Kunci paket `free` mengakses endpoint khusus paket `pro` (`/api/v1/predict-batch`) |
+| `403 Forbidden` | `FEATURE_DISABLED` | Eksekusi `GET /api/v1/testing/stream` dinonaktifkan melalui `ALLOW_LIVE_TESTING_STREAM=false` |
 | `404 Not Found` | `NOT_FOUND` | Endpoint atau `analysis_id` yang dirujuk pada `/feedback` tidak ditemukan |
 | `409 Conflict` | `IDEMPOTENCY_CONFLICT` | Request dengan `Idempotency-Key` yang sama masih berstatus *in-flight* |
 | `409 Conflict` | `TRAINING_ALREADY_RUNNING` | Simulasi pelatihan `/training-epochs/stream` lain masih berjalan |
@@ -389,7 +395,7 @@ Endpoint baca-saja untuk pemantauan proses pelatihan per Epoch (masukan dosen). 
 Simulasi pelatihan `SGDClassifier(loss="log_loss")` (`partial_fit`) pada `data/processed/clickid_ready.csv`, disiarkan sebagai Server-Sent Events. Seluruh proses berjalan **di memori**: tidak menulis `*.joblib` maupun `reports/epoch_training_history.json`.
 
 - **Query**: `epochs` (`integer`, default `25`, rentang `5..50`) dan `batch_size` (`integer`, default `128`, rentang `16..1024`).
-- **Header respons**: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
+- **Header respons**: `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`.
 - **Urutan event**: `event: start` (`total_epochs`, `batch_size`, `train_rows`, `val_rows`, `num_features`), lalu satu `data: {...}` per Epoch selesai (field `EpochMetrics`), ditutup `event: done` (`total_epochs`, `best_epoch`, `best_epoch_metric`, `total_time_ms`). Kegagalan di tengah aliran dikirim sebagai `event: error` (`code`, `message`).
 - **Kunci**: hanya satu simulasi pada satu waktu. Simulasi kedua ditolak `409 TRAINING_ALREADY_RUNNING`; kunci dilepas saat selesai maupun saat klien memutus koneksi. Dataset belum ada -> `503 SERVICE_UNAVAILABLE`. Klien wajib memakai `fetch` + `ReadableStream` agar `X-API-Key` dapat dikirim.
 
@@ -419,7 +425,7 @@ Mengembalikan `ml/artifacts/bab4_confusion_matrix.svg` sebagai `image/svg+xml` d
 Menjalankan benchmark skalabilitas algoritma secara *real-time* di memori: membandingkan eksekusi tervektorisasi `ml.predictor.predict_batch` terhadap pemanggilan sekuensial `ml.predictor.predict_title` pada ukuran batch `N = [1, 5, 10, 25, 50, 100]` (mengambil sampel judul dari `data/processed/clickid_ready.csv`, dengan fallback otomatis ke korpus judul bawaan bila berkas belum tersedia). Tidak menimpa `reports/benchmark_latency.json` maupun `*.joblib`.
 
 - **Query**: `iterations` (`integer`, opsional, default `5`, rentang `3..20`).
-- **Header respons**: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
+- **Header respons**: `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`.
 - **Urutan event SSE**:
   - `event: start` -> `{ "batch_sizes": [1, 5, 10, 25, 50, 100], "iterations": iterations, "sla_target_ms": 500.0, "complexity": { "preprocessing": "O(m)", "tfidf_transform": "O(m)", "linear_classifier": "O(s)", "pattern_memory_cosine": "O(k * s), k = 3313" } }`
   - `data: {...}` per ukuran `N` selesai -> `{ "batch_size": N, "batch_mean_ms", "batch_p95_ms", "sequential_mean_ms", "cost_per_title_ms", "throughput_titles_per_sec", "vectorization_speedup", "within_sla" }`
@@ -434,13 +440,13 @@ Menjalankan benchmark skalabilitas algoritma secara *real-time* di memori: memba
 Menjalankan suite pengujian `pytest -v --tb=short -o console_output_style=classic -k "not test_testing_stream_live"` di dalam subproses terisolasi (`PYTHONUNBUFFERED=1`, `REQUIRE_API_KEY=false`, dan `INDOCLICKBAIT_DB_PATH` diarahkan ke file SQLite sementara di dalam `tempfile.TemporaryDirectory()` agar `data/indoclickbait.db` tidak pernah tersentuh), lalu menyiarkan hasil tiap test case baris demi baris melalui Server-Sent Events.
 
 - **Request**: Tanpa query parameter dan tanpa body.
-- **Header respons**: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`.
+- **Header respons**: `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`.
 - **Urutan event SSE**:
   - `event: start` -> `{ "suite_files": ["tests/test_preprocessing.py", "tests/test_predictor.py", "tests/test_api.py"], "isolated_db": true }`
   - `data: {...}` tiap 1 test case selesai -> `{ "index", "nodeid", "file", "category", "test_name", "status" ("PASSED" | "FAILED" | "SKIPPED"), "progress_pct" }` dengan pengelompokan `category`: `NLP Preprocessing`, `ML Predictor`, `REST API Contract`, `Anti-SSRF Security`, `Idempotency`, `Commercial Auth & Rate Limiter`, dan `SSE Streaming`.
   - `event: done` -> `{ "total", "passed", "failed", "skipped", "pass_rate_pct", "duration_sec", "exit_code" }`
   - `event: error` (bila subproses gagal dijalankan) -> `{ "code": "INTERNAL_ERROR", "message": "..." }`
-- **Kunci & Pembersihan**: hanya satu eksekusi test aktif pada satu waktu (`409 TEST_RUN_ALREADY_RUNNING` bila sedang berjalan). Apabila klien memutus koneksi di tengah eksekusi, subproses anak dihentikan (`terminate()`/`kill()`), direktori sementara dibersihkan, dan kunci dilepas di blok `finally`.
+- **Kunci & Pembersihan**: bila `ALLOW_LIVE_TESTING_STREAM=false`, permintaan langsung ditolak dengan `403 FEATURE_DISABLED` sebelum membuat subproses atau mengunci runner. Saat aktif (default `"true"`), hanya satu eksekusi test aktif pada satu waktu (`409 TEST_RUN_ALREADY_RUNNING` bila sedang berjalan). Apabila klien memutus koneksi di tengah eksekusi, subproses anak dihentikan (`terminate()`/`kill()`), direktori sementara dibersihkan, dan kunci dilepas di blok `finally`.
 
 ---
 
@@ -457,6 +463,7 @@ export type ErrorCode =
   | 'BAD_REQUEST'
   | 'UNAUTHORIZED_API_KEY'
   | 'TIER_UPGRADE_REQUIRED'
+  | 'FEATURE_DISABLED'
   | 'RATE_LIMIT_EXCEEDED'
   | 'TRAINING_ALREADY_RUNNING'
   | 'BENCHMARK_ALREADY_RUNNING'
