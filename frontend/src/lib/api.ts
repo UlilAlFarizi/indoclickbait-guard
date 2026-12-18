@@ -19,9 +19,18 @@ import type {
   TrainingEpochsResponse,
 } from '../types/api';
 
-export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000'
-).replace(/\/+$/, '');
+function resolveApiBaseUrl(): string {
+  const explicitUrl = (import.meta.env.VITE_API_BASE_URL ?? '').trim();
+  if (explicitUrl.length > 0) {
+    return explicitUrl.replace(/\/+$/, '');
+  }
+  if (import.meta.env.PROD) {
+    return '';
+  }
+  return import.meta.env.DEV ? 'http://127.0.0.1:8000' : '';
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 export const API_ACCESS_KEYS: Record<ApiAccessMode, string | null> = {
   academic: null,
@@ -160,8 +169,10 @@ export async function requestRaw(path: string, init?: RequestInit): Promise<Resp
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    const targetEndpoint =
+      API_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : 'server asal');
     throw new ApiRequestError(
-      `Tidak dapat terhubung ke layanan API (${API_BASE_URL}). Pastikan server FastAPI sedang aktif.`,
+      `Tidak dapat terhubung ke layanan API (${targetEndpoint}). Pastikan server FastAPI sedang aktif.`,
       'SERVICE_UNAVAILABLE',
       0,
       null,
