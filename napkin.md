@@ -29,3 +29,6 @@
 ## Kode & Git
 - [2026-12-07] Commit tanpa verifikasi -> Lakukan sebaliknya: jalankan tes atau skrip pengecekan dulu sebelum commit, dan jangan commit `data/raw/` atau `venv/`.
 - [2026-12-07] Ukuran `data/processed/clickid_ready.csv` mencapai ~29 MB karena menyertakan teks artikel penuh (`content`) -> Lakukan sebaliknya: pastikan `data/processed/*.csv` masuk `.gitignore` sebelum melakukan `git commit`.
+- [2026-12-29] Notebook Colab mengandalkan `ml/artifacts/*.joblib` padahal `*.joblib` di-`.gitignore` sehingga `git clone` di Colab tidak memuatnya (22 tes gagal tanpa model) -> Lakukan sebaliknya: sediakan berkas `.joblib` lewat Google Drive/`files.upload()` (sel Bab 1.2), dan verifikasi kesiapan dengan `git archive HEAD` (bukan hanya direktori kerja lokal).
+- [2026-12-29] Klaim "111 kategori / 12 portal" tidak cocok dengan `clickid_ready.csv` lokal (103 nilai kategori, 19 nilai sumber) -> Lakukan sebaliknya: hitung dari data bila tersedia dan jangan menuliskan angka kategori yang tidak terverifikasi.
+- [2026-12-29] `git clone` lokal gagal di sandbox (`sh.exe NtCreateDirectoryObject`) -> Lakukan sebaliknya: pakai `git archive -o x.zip HEAD` untuk mensimulasikan clone bersih.
